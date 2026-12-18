@@ -37,9 +37,9 @@ type (
 	}
 	// historyMsg reports older messages the phone sent on request, per chat
 	historyMsg struct {
-		got   map[string]int  // messages the phone sent per chat (new or already cached)
-		empty map[string]bool // chats the phone had nothing older for: their start
-		err   error           // saving failed; nothing can be concluded
+		got   map[string]int   // messages the phone sent per chat (new or already cached)
+		empty map[string]bool  // chats the phone had nothing older for: their start
+		err   map[string]error // chats whose messages could not be saved: nothing concluded
 	}
 	// historyFailMsg reports that a request for older messages could not be sent
 	historyFailMsg struct {
@@ -253,7 +253,7 @@ func (w *WA) ChatName(ctx context.Context, jidStr string) string {
 func (w *WA) importHistory(ctx context.Context, e *events.HistorySync) {
 	onDemand := e.Data.GetSyncType() == waHistorySync.HistorySync_ON_DEMAND
 	total := 0
-	reply := historyMsg{got: map[string]int{}, empty: map[string]bool{}}
+	reply := historyMsg{got: map[string]int{}, empty: map[string]bool{}, err: map[string]error{}}
 	for _, conv := range e.Data.GetConversations() {
 		var batch []Msg
 		raw, err := types.ParseJID(conv.GetID())
@@ -287,7 +287,7 @@ func (w *WA) importHistory(ctx context.Context, e *events.HistorySync) {
 		}
 		if _, err := w.st.SaveMsgs(batch); err != nil {
 			w.log.Errorf("save history: %v", err)
-			reply.err = err
+			reply.err[chat.String()] = err
 		}
 		reply.got[chat.String()] += len(batch)
 		if len(conv.GetMessages()) == 0 {

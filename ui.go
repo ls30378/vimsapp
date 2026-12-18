@@ -180,15 +180,13 @@ func (m *model) loadOlder() tea.Cmd {
 // Only a reply with no messages at all marks the start of a chat; a failed save or a batch
 // the cache already had says nothing about that.
 func (m *model) applyHistory(reply historyMsg) tea.Cmd {
-	if reply.err != nil {
-		for chat := range reply.got {
-			delete(m.histAsk, chat)
-		}
-		m.status = "older messages: could not save: " + reply.err.Error()
-		return nil
-	}
 	unknown := false
 	for chat, n := range reply.got {
+		if err := reply.err[chat]; err != nil { // only this chat failed; the others still count
+			delete(m.histAsk, chat)
+			m.status = "older messages: could not save: " + cleanLine(err.Error())
+			continue
+		}
 		_, asked := m.histAsk[chat]
 		delete(m.histAsk, chat)
 		c := m.chat(chat)
@@ -200,7 +198,7 @@ func (m *model) applyHistory(reply historyMsg) tea.Cmd {
 		m.limits[chat] = limit
 		msgs, err := m.wa.st.LoadChatMsgs(chat, limit)
 		if err != nil {
-			m.status = "older messages: " + err.Error()
+			m.status = "older messages: " + cleanLine(err.Error())
 			continue
 		}
 		c.Msgs = msgs
@@ -359,7 +357,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if limit := m.limits[c.JID]; limit > len(c.Msgs) {
 				msgs, err := m.wa.st.LoadChatMsgs(c.JID, limit)
 				if err != nil {
-					m.status = "load chats: " + err.Error()
+					m.status = "load chats: " + cleanLine(err.Error())
 					continue
 				}
 				c.Msgs = msgs

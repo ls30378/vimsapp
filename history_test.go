@@ -122,7 +122,7 @@ func TestFailedSaveOrNothingNewIsNotTheStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.histAsk[chat] = time.Now()
-	m.Update(historyMsg{got: map[string]int{chat: 0}, err: errorString("disk full")})
+	m.Update(historyMsg{got: map[string]int{chat: 0}, err: map[string]error{chat: errorString("disk full")}})
 	m.histAsk[chat] = time.Now()
 	m.Update(historyMsg{got: map[string]int{chat: 0}}) // a batch with nothing readable
 	if m.histDone[chat] {
