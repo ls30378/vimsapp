@@ -36,8 +36,17 @@ type (
 		members []string
 	}
 	// historyMsg reports older messages the phone sent on request, per chat
-	historyMsg struct{ added map[string]int }
-	sentMsg    struct {
+	historyMsg struct {
+		got   map[string]int  // messages the phone sent per chat (new or already cached)
+		empty map[string]bool // chats the phone had nothing older for: their start
+		err   error           // saving failed; nothing can be concluded
+	}
+	// historyFailMsg reports that a request for older messages could not be sent
+	historyFailMsg struct {
+		chat string
+		err  error
+	}
+	sentMsg struct {
 		m    Msg
 		chat string
 		text string // what was typed, returned to the input line if sending fails
@@ -242,8 +251,9 @@ func (w *WA) ChatName(ctx context.Context, jidStr string) string {
 }
 
 func (w *WA) importHistory(ctx context.Context, e *events.HistorySync) {
+	onDemand := e.Data.GetSyncType() == waHistorySync.HistorySync_ON_DEMAND
 	total := 0
-	added := map[string]int{}
+	reply := historyMsg{got: map[string]int{}, empty: map[string]bool{}}
 	for _, conv := range e.Data.GetConversations() {
 		var batch []Msg
 		raw, err := types.ParseJID(conv.GetID())
@@ -258,9 +268,13 @@ func (w *WA) importHistory(ctx context.Context, e *events.HistorySync) {
 		if name == "" {
 			name = w.ChatName(ctx, chat.String())
 		}
-		_ = w.st.SetChat(chat.String(), name, chat.Server == types.GroupServer)
-		if n := int(conv.GetUnreadCount()); n > 0 {
-			_ = w.st.SetUnread(chat.String(), n)
+		// an answer to a request for older messages is about the past: it must not
+		// change the chat's name or unread count
+		if !onDemand {
+			_ = w.st.SetChat(chat.String(), name, chat.Server == types.GroupServer)
+			if n := int(conv.GetUnreadCount()); n > 0 {
+				_ = w.st.SetUnread(chat.String(), n)
+			}
 		}
 		for _, hm := range conv.GetMessages() {
 			ev, err := w.cli.ParseWebMessage(raw, hm.GetMessage())
@@ -271,15 +285,18 @@ func (w *WA) importHistory(ctx context.Context, e *events.HistorySync) {
 				batch = append(batch, m)
 			}
 		}
-		n, err := w.st.SaveMsgs(batch)
-		if err != nil {
+		if _, err := w.st.SaveMsgs(batch); err != nil {
 			w.log.Errorf("save history: %v", err)
+			reply.err = err
 		}
-		added[chat.String()] += n
+		reply.got[chat.String()] += len(batch)
+		if len(conv.GetMessages()) == 0 {
+			reply.empty[chat.String()] = true
+		}
 		total += len(batch)
 	}
-	if e.Data.GetSyncType() == waHistorySync.HistorySync_ON_DEMAND {
-		w.send(historyMsg{added: added})
+	if onDemand {
+		w.send(reply)
 		return
 	}
 	w.send(statusMsg(fmt.Sprintf("history sync: %d messages", total)))
@@ -305,7 +322,7 @@ func (w *WA) RequestHistory(chat string, oldest Msg) tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if _, err := w.cli.SendPeerMessage(ctx, w.cli.BuildHistorySyncRequest(info, historyBatch)); err != nil {
-			return statusMsg("older messages: " + cleanLine(err.Error()))
+			return historyFailMsg{chat: chat, err: err}
 		}
 		return nil
 	}

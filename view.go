@@ -55,6 +55,7 @@ func (m *model) View() string {
 }
 
 func (m *model) render() string {
+	m.atTop = false // set again only if the message log is actually drawn
 	if m.w == 0 {
 		return ""
 	}
@@ -284,6 +285,8 @@ func (m *model) logLines(w, h int) []string {
 	top := " -- k here loads older messages from your phone --"
 	if _, waiting := m.histAsk[c.JID]; waiting {
 		top = " -- loading older messages from your phone… --"
+	} else if m.histDone[c.JID] {
+		top = " -- start of the chat --"
 	}
 	lines = append([]string{m.sty(t.Dim, t.Bg).Render(top)}, lines...)
 	var footer []string

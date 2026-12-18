@@ -49,7 +49,7 @@ func TestOlderMessagesFromThePhoneAppearAndSurviveAReload(t *testing.T) {
 	}
 	before := len(c.Msgs)
 	m.histAsk[chat] = time.Now()
-	m.Update(historyMsg{added: map[string]int{chat: n}})
+	m.Update(historyMsg{got: map[string]int{chat: n}})
 	if len(c.Msgs) != before+60 || c.Msgs[0].ID != "old0" || m.status != "loaded 60 older messages" {
 		t.Fatalf("msgs %d first %s status %q", len(c.Msgs), c.Msgs[0].ID, m.status)
 	}
@@ -61,7 +61,7 @@ func TestOlderMessagesFromThePhoneAppearAndSurviveAReload(t *testing.T) {
 func TestNoOlderMessagesIsReported(t *testing.T) {
 	m := testModel(t)
 	m.histAsk[m.openJID] = time.Now()
-	m.Update(historyMsg{added: map[string]int{m.openJID: 0}})
+	m.Update(historyMsg{got: map[string]int{m.openJID: 0}, empty: map[string]bool{m.openJID: true}})
 	if !strings.Contains(m.status, "start of the chat") {
 		t.Fatalf("status %q", m.status)
 	}
@@ -73,5 +73,63 @@ func TestHistoryCommand(t *testing.T) {
 	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal(":history should send a request")
+	}
+}
+
+func TestStartOfChatStopsAsking(t *testing.T) {
+	m := testModel(t)
+	press(m, "l")
+	m.histAsk[m.openJID] = time.Now()
+	m.Update(historyMsg{got: map[string]int{m.openJID: 0}, empty: map[string]bool{m.openJID: true}})
+	press(m, "g", "g")
+	if !strings.Contains(screen(m), "-- start of the chat --") {
+		t.Fatal("the top should say the chat starts here")
+	}
+	if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("k")}); cmd != nil {
+		t.Fatal("no more requests once the start is reached")
+	}
+}
+
+func TestFailedRequestCanBeRetriedAtOnce(t *testing.T) {
+	m := testModel(t)
+	m.histAsk[m.openJID] = time.Now()
+	m.Update(historyFailMsg{chat: m.openJID, err: errorString("not connected")})
+	if _, ok := m.histAsk[m.openJID]; ok {
+		t.Fatal("a failed request must not block a retry")
+	}
+	press(m, "l")
+	if cmd := m.loadOlder(); cmd == nil {
+		t.Fatal("retry should send")
+	}
+}
+
+func TestCtrlUInTheNarrowListDoesNotAsk(t *testing.T) {
+	m := testModel(t)
+	press(m, "l", "g", "g")
+	_ = m.View() // at the top of the chat
+	m.Update(tea.WindowSizeMsg{Width: 45, Height: 22})
+	press(m, "h")
+	_ = m.View() // only the list is drawn now
+	if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlU}); cmd != nil {
+		t.Fatal("Ctrl-u must not ask for a chat that isn't shown")
+	}
+}
+
+func TestFailedSaveOrNothingNewIsNotTheStart(t *testing.T) {
+	m := testModel(t)
+	chat := m.openJID
+	if _, err := m.wa.st.SaveMsgs(m.chat(chat).Msgs); err != nil {
+		t.Fatal(err)
+	}
+	m.histAsk[chat] = time.Now()
+	m.Update(historyMsg{got: map[string]int{chat: 0}, err: errorString("disk full")})
+	m.histAsk[chat] = time.Now()
+	m.Update(historyMsg{got: map[string]int{chat: 0}}) // a batch with nothing readable
+	if m.histDone[chat] {
+		t.Fatal("only an empty reply marks the start of a chat")
+	}
+	press(m, "l")
+	if m.loadOlder() == nil {
+		t.Fatal("loading older messages must still work")
 	}
 }

@@ -69,9 +69,10 @@ type model struct {
 	emoClosed  int // the ":" whose suggestions were closed with Esc, or -1
 	emoQuery   string
 
-	limits  map[string]int       // chats showing more than the usual 400 messages
-	histAsk map[string]time.Time // chats waiting for older messages from the phone
-	atTop   bool                 // the open chat is scrolled to its oldest message
+	limits   map[string]int       // chats showing more than the usual 400 messages
+	histAsk  map[string]time.Time // chats waiting for older messages from the phone
+	atTop    bool                 // the open chat is scrolled to its oldest message
+	histDone map[string]bool      // chats whose start has been reached
 }
 
 func newModel(wa *WA, cfg *Config, themes map[string]Theme, order []string, login bool) *model {
@@ -79,7 +80,7 @@ func newModel(wa *WA, cfg *Config, themes map[string]Theme, order []string, logi
 		cfg.Theme = "whatsapp"
 	}
 	m := &model{wa: wa, cfg: cfg, themes: themes, themeIDs: order, login: login, focusOn: "list", mode: "NORMAL",
-		typing: map[string]time.Time{}, unsent: map[string]string{}, emoClosed: -1, limits: map[string]int{}, histAsk: map[string]time.Time{}, status: "? for keys"}
+		typing: map[string]time.Time{}, unsent: map[string]string{}, emoClosed: -1, limits: map[string]int{}, histAsk: map[string]time.Time{}, histDone: map[string]bool{}, status: "? for keys"}
 	if login {
 		m.status = "not linked yet"
 	}
@@ -162,6 +163,10 @@ func (m *model) loadOlder() tea.Cmd {
 	if c == nil || len(c.Msgs) == 0 {
 		return nil
 	}
+	if m.histDone[c.JID] {
+		m.status = "this is the start of the chat"
+		return nil
+	}
 	if at, ok := m.histAsk[c.JID]; ok && time.Since(at) < historyWait {
 		m.status = "still waiting for older messages from your phone…"
 		return nil
@@ -172,9 +177,18 @@ func (m *model) loadOlder() tea.Cmd {
 }
 
 // applyHistory shows older messages the phone sent: each chat's window grows by what came.
-func (m *model) applyHistory(added map[string]int) tea.Cmd {
+// Only a reply with no messages at all marks the start of a chat; a failed save or a batch
+// the cache already had says nothing about that.
+func (m *model) applyHistory(reply historyMsg) tea.Cmd {
+	if reply.err != nil {
+		for chat := range reply.got {
+			delete(m.histAsk, chat)
+		}
+		m.status = "older messages: could not save: " + reply.err.Error()
+		return nil
+	}
 	unknown := false
-	for chat, n := range added {
+	for chat, n := range reply.got {
 		_, asked := m.histAsk[chat]
 		delete(m.histAsk, chat)
 		c := m.chat(chat)
@@ -184,13 +198,22 @@ func (m *model) applyHistory(added map[string]int) tea.Cmd {
 		}
 		limit := max(m.limits[chat], len(c.Msgs)) + n
 		m.limits[chat] = limit
-		if msgs, err := m.wa.st.LoadChatMsgs(chat, limit); err == nil {
-			c.Msgs = msgs
+		msgs, err := m.wa.st.LoadChatMsgs(chat, limit)
+		if err != nil {
+			m.status = "older messages: " + err.Error()
+			continue
+		}
+		c.Msgs = msgs
+		if asked && reply.empty[chat] {
+			m.histDone[chat] = true
 		}
 		if asked && chat == m.openJID {
-			if n == 0 {
+			switch {
+			case reply.empty[chat]:
 				m.status = "no older messages: this is the start of the chat"
-			} else {
+			case n == 0:
+				m.status = "the phone sent nothing readable this time · k to try again"
+			default:
 				m.status = fmt.Sprintf("loaded %d older messages", n)
 			}
 		}
@@ -303,7 +326,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tick()
 	case historyMsg:
-		return m, m.applyHistory(msg.added)
+		return m, m.applyHistory(msg)
+	case historyFailMsg:
+		delete(m.histAsk, msg.chat) // nothing is pending, so a retry may go out at once
+		m.status = "older messages: " + cleanLine(msg.err.Error())
 	case qrMsg:
 		var b bytes.Buffer
 		qrterminal.GenerateHalfBlock(string(msg), qrterminal.L, &b)
@@ -331,9 +357,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.chats = chats
 		for _, c := range m.chats { // keep the extra history loaded for a chat
 			if limit := m.limits[c.JID]; limit > len(c.Msgs) {
-				if msgs, err := m.wa.st.LoadChatMsgs(c.JID, limit); err == nil {
-					c.Msgs = msgs
+				msgs, err := m.wa.st.LoadChatMsgs(c.JID, limit)
+				if err != nil {
+					m.status = "load chats: " + err.Error()
+					continue
 				}
+				c.Msgs = msgs
 			}
 		}
 		m.sortChats()
