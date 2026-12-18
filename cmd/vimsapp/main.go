@@ -3,8 +3,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -45,7 +47,8 @@ func run() error {
 	}
 	confDir := filepath.Dir(theme.ConfigPath())
 	if err := moveOnce(filepath.Join(filepath.Dir(confDir), oldName), confDir); err != nil {
-		return fmt.Errorf("moving settings from %s: %w", oldName, err)
+		// settings are only the theme and panels: start with defaults rather than not at all
+		fmt.Fprintf(os.Stderr, "vimsapp: could not move settings from %s (%v); using defaults\n", oldName, err)
 	}
 
 	if err := os.MkdirAll(*dataDir, 0o700); err != nil {
@@ -141,12 +144,18 @@ func run() error {
 const oldName = "wa-tui"
 
 // moveOnce renames from to to when from exists and to doesn't yet.
+// Only "doesn't exist" counts as nothing to do: any other error is returned, so an
+// unreadable folder never makes vimsapp quietly start over without the linked session.
 func moveOnce(from, to string) error {
 	if _, err := os.Stat(to); err == nil {
 		return nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
-	if _, err := os.Stat(from); err != nil {
+	if _, err := os.Stat(from); errors.Is(err, fs.ErrNotExist) {
 		return nil // nothing to move
+	} else if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return err
