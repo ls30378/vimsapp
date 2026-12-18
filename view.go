@@ -1,0 +1,440 @@
+package main
+
+import (
+	"fmt"
+	"hash/fnv"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+)
+
+// Rendering: the frame is built line by line so every line is exactly the terminal width.
+
+func (m *model) sty(fg, bg string) lipgloss.Style {
+	s := lipgloss.NewStyle()
+	if fg != "" {
+		s = s.Foreground(lipgloss.Color(fg))
+	}
+	if bg != "" {
+		s = s.Background(lipgloss.Color(bg))
+	}
+	return s
+}
+
+// fit pads or cuts s to exactly w cells, painting the padding with bg.
+func (m *model) fit(s string, w int, bg string) string {
+	if w <= 0 {
+		return ""
+	}
+	sw := ansi.StringWidthWc(s)
+	if sw > w {
+		return ansi.TruncateWc(s, w, "…")
+	}
+	return s + m.sty("", bg).Render(strings.Repeat(" ", w-sw))
+}
+
+func (m *model) nick(name string) string {
+	h := fnv.New32a()
+	h.Write([]byte(name))
+	n := m.th().Nicks
+	if len(n) == 0 {
+		return m.th().Fg
+	}
+	return n[h.Sum32()%uint32(len(n))]
+}
+
+func (m *model) logHeight() int { return max(1, m.h-3) }
+
+func (m *model) View() string {
+	out := m.render()
+	debugFrame(m, out)
+	return out
+}
+
+func (m *model) render() string {
+	if m.w == 0 {
+		return ""
+	}
+	if m.login {
+		return m.loginView()
+	}
+	t := m.th()
+	showList := m.cfg.ShowList
+	showInfo := (m.cfg.ShowInfo || m.mode == "THEME") && m.w >= 90
+	midH := m.logHeight()
+	lw, iw := 0, 0
+	if showList {
+		lw = listW
+	}
+	if showInfo {
+		iw = infoW
+	}
+	seps := 0
+	if showList {
+		seps++
+	}
+	if showInfo {
+		seps++
+	}
+	cw := max(10, m.w-lw-iw-seps)
+
+	var cols [][]string
+	var widths []int
+	listFocus := m.focusOn == "list" && showList
+	sepColor := t.Border
+	if showList {
+		cols = append(cols, m.listLines(lw, midH, listFocus))
+		widths = append(widths, lw)
+		if listFocus {
+			sepColor = t.Active
+		}
+		cols = append(cols, m.sepLines(midH, sepColor))
+		widths = append(widths, 1)
+	}
+	if m.help {
+		cols = append(cols, m.helpLines(cw, midH))
+	} else {
+		cols = append(cols, m.logLines(cw, midH))
+	}
+	widths = append(widths, cw)
+	if showInfo {
+		cols = append(cols, m.sepLines(midH, t.Border))
+		widths = append(widths, 1)
+		if m.mode == "THEME" {
+			cols = append(cols, m.pickerLines(iw, midH))
+		} else {
+			cols = append(cols, m.infoLines(iw, midH))
+		}
+		widths = append(widths, iw)
+	}
+
+	var b strings.Builder
+	b.WriteString(m.topBar())
+	for row := 0; row < midH; row++ {
+		b.WriteByte('\n')
+		for i, col := range cols {
+			b.WriteString(m.fit(col[row], widths[i], t.Bg))
+		}
+	}
+	b.WriteByte('\n')
+	b.WriteString(m.statusBar())
+	b.WriteByte('\n')
+	b.WriteString(m.inputLine())
+	return b.String()
+}
+
+func (m *model) openChatPtr() *Chat { return m.chat(m.openJID) }
+
+func (m *model) kindLabel(c *Chat) string {
+	if c == nil {
+		return ""
+	}
+	if c.Group {
+		if c.Members != nil {
+			return fmt.Sprintf("group · %d members", len(c.Members))
+		}
+		return "group"
+	}
+	return "direct chat"
+}
+
+func (m *model) topBar() string {
+	t := m.th()
+	c := m.openChatPtr()
+	left := m.sty(t.Active, t.Panel).Bold(true).Render(" wa-tui ")
+	if c != nil {
+		left = m.sty(t.Active, t.Panel).Bold(true).Render(fmt.Sprintf(" %d:%s ", m.indexOf(c.JID)+1, c.Name)) +
+			m.sty(t.Dim, t.Panel).Render(" "+m.kindLabel(c))
+	}
+	conn := "connecting…"
+	if m.connected {
+		conn = "connected"
+	}
+	right := m.sty(t.Dim, t.Panel).Render(fmt.Sprintf("%s · %s ", conn, t.Label))
+	gap := m.w - ansi.StringWidthWc(left) - ansi.StringWidthWc(right)
+	if gap < 1 {
+		return m.fit(left, m.w, t.Panel)
+	}
+	return left + m.sty("", t.Panel).Render(strings.Repeat(" ", gap)) + right
+}
+
+func (m *model) listLines(w, h int, focus bool) []string {
+	t := m.th()
+	lines := make([]string, h)
+	list := m.visible()
+	row := 0
+	if m.filter != "" {
+		lines[row] = m.sty(t.Search, t.Bg).Render(" /" + m.filter)
+		row++
+	}
+	if len(list) == 0 {
+		msg := " no chats yet"
+		if m.filter != "" {
+			msg = " no match"
+		}
+		lines[row] = m.sty(t.Dim, t.Bg).Render(msg)
+		return lines
+	}
+	sel := m.selIndex(list)
+	// keep the selection on screen
+	room := h - row
+	start := 0
+	if sel >= room {
+		start = sel - room + 1
+	}
+	for i := start; i < len(list) && row < h; i++ {
+		c := list[i]
+		bg := t.Bg
+		if focus && i == sel {
+			bg = t.SelBg
+		} else if c.JID == m.openJID {
+			bg = t.OpenBg
+		}
+		fg := t.Dim
+		bold := false
+		if c.Unread > 0 || (focus && i == sel) {
+			fg = t.Fg
+		}
+		if c.Unread > 0 {
+			bold = true
+		}
+		num := m.sty(t.Dim, bg).Render(fmt.Sprintf("%3d ", m.indexOf(c.JID)+1))
+		badge := ""
+		if c.Unread > 0 {
+			badge = m.sty(t.Unread, bg).Bold(true).Render(fmt.Sprintf(" %d ", c.Unread))
+		}
+		nameW := w - 4 - ansi.StringWidthWc(badge)
+		name := m.fit(m.sty(fg, bg).Bold(bold).Render(ansi.TruncateWc(c.Name, nameW, "…")), nameW, bg)
+		lines[row] = num + name + badge
+		row++
+	}
+	return lines
+}
+
+func (m *model) sepLines(h int, color string) []string {
+	s := m.sty(color, m.th().Bg).Render("│")
+	out := make([]string, h)
+	for i := range out {
+		out[i] = s
+	}
+	return out
+}
+
+func (m *model) logLines(w, h int) []string {
+	t := m.th()
+	c := m.openChatPtr()
+	out := make([]string, h)
+	if c == nil {
+		out[h/2] = m.sty(t.Dim, t.Bg).Render("  no chat open · history appears here after the phone syncs")
+		return out
+	}
+	textW := max(10, w-2-5-1-nickW-3)
+	indent := m.sty("", t.Bg).Render(strings.Repeat(" ", 1+5+1+nickW+1))
+	bar := m.sty(t.Faint, t.Bg).Render("│ ")
+	var lines []string
+	var lastDay string
+	for _, msg := range c.Msgs {
+		day := msg.TS.Format("Mon 2 Jan 2006")
+		if day != lastDay {
+			lastDay = day
+			label := " " + day + " "
+			side := max(2, (w-2-len(label))/2)
+			lines = append(lines, m.sty(t.Faint, t.Bg).Render(" "+strings.Repeat("─", side)+label+strings.Repeat("─", side)))
+		}
+		who, color := msg.SenderName, m.nick(msg.SenderName)
+		if msg.FromMe {
+			who, color = "you", t.Me
+		}
+		if ansi.StringWidthWc(who) > nickW {
+			who = ansi.TruncateWc(who, nickW, "…")
+		}
+		head := m.sty(t.Dim, t.Bg).Render(" "+msg.TS.Format("15:04")+" ") +
+			m.sty(color, t.Bg).Render(strings.Repeat(" ", max(0, nickW-ansi.StringWidthWc(who)))+who) + m.sty("", t.Bg).Render(" ") + bar
+		for i, part := range strings.Split(ansi.WrapWc(msg.Text, textW, ""), "\n") {
+			body := m.sty(t.Fg, t.Bg).Render(part)
+			if i == 0 {
+				lines = append(lines, head+body)
+			} else {
+				lines = append(lines, indent+bar+body)
+			}
+		}
+	}
+	var footer []string
+	if until, ok := m.typing[c.JID]; ok && time.Now().Before(until) {
+		footer = append(footer, m.sty(t.Dim, t.Bg).Render(" -!- typing…"))
+	}
+	maxScroll := max(0, len(lines)-(h-len(footer)))
+	if m.scroll > maxScroll {
+		m.scroll = maxScroll
+	}
+	if m.scroll > 0 {
+		footer = append(footer, m.sty(t.Warn, t.Bg).Render(fmt.Sprintf(" -- %d lines newer below · G to jump --", m.scroll)))
+	}
+	if len(footer) > h {
+		footer = footer[:h]
+	}
+	room := h - len(footer)
+	end := len(lines) - m.scroll
+	start := max(0, end-room)
+	shown := lines[start:end]
+	pad := room - len(shown)
+	copy(out[pad:], shown)
+	copy(out[room:], footer)
+	return out
+}
+
+func (m *model) infoLines(w, h int) []string {
+	t := m.th()
+	c := m.openChatPtr()
+	var lines []string
+	add := func(s string) { lines = append(lines, s) }
+	if c != nil {
+		add(m.sty(t.Active, t.Bg).Bold(true).Render(" " + c.Name))
+		add(m.sty(t.Dim, t.Bg).Render(" " + m.kindLabel(c)))
+		add("")
+		if c.Group {
+			add(m.sty(t.Dim, t.Bg).Render(" members"))
+			if c.Members == nil {
+				add(m.sty(t.Dim, t.Bg).Render("  loading…"))
+			}
+			for _, p := range c.Members {
+				color := m.nick(p)
+				if p == "You" {
+					color = t.Me
+				}
+				add(m.sty(color, t.Bg).Render(" · " + p))
+			}
+			add("")
+		}
+	}
+	add(m.sty(t.Dim, t.Bg).Render(" keys"))
+	for _, k := range keymap {
+		add(m.sty(t.Me, t.Bg).Render(fmt.Sprintf(" %-11s", k[0])) + m.sty(t.Dim, t.Bg).Render(k[1]))
+	}
+	out := make([]string, h)
+	copy(out, lines)
+	return out
+}
+
+func (m *model) pickerLines(w, h int) []string {
+	t := m.th()
+	lines := []string{
+		m.sty(t.Active, t.Bg).Bold(true).Render(" Colour theme"),
+		m.sty(t.Dim, t.Bg).Render(" j/k preview · Enter keep · Esc"),
+		"",
+	}
+	for i, id := range m.themeIDs {
+		th := m.themes[id]
+		bg := t.Bg
+		if i == m.pick {
+			bg = t.SelBg
+		}
+		mark := "  "
+		if id == m.prevTh {
+			mark = " ●"
+		}
+		sw := ""
+		for _, col := range []string{th.Bg, th.Active, th.Me, th.Unread} {
+			sw += m.sty(col, bg).Render("█")
+		}
+		label := m.fit(m.sty(t.Fg, bg).Render(mark+" "+th.Label), w-6, bg)
+		lines = append(lines, label+sw+m.sty("", bg).Render("  "))
+	}
+	out := make([]string, h)
+	copy(out, lines)
+	return out
+}
+
+func (m *model) helpLines(w, h int) []string {
+	t := m.th()
+	lines := []string{"", m.sty(t.Active, t.Bg).Bold(true).Render("  Keys · press ? to close"), ""}
+	for _, k := range keymap {
+		lines = append(lines, m.sty(t.Me, t.Bg).Render(fmt.Sprintf("  %-14s", k[0]))+m.sty(t.Fg, t.Bg).Render(k[1]))
+	}
+	lines = append(lines, "", m.sty(t.Dim, t.Bg).Render("  config: "+configPath()))
+	out := make([]string, h)
+	copy(out, lines)
+	return out
+}
+
+func (m *model) statusBar() string {
+	t := m.th()
+	c := m.openChatPtr()
+	var act []string
+	for i, ch := range m.chats {
+		if ch.Unread > 0 {
+			act = append(act, strconv.Itoa(i+1))
+		}
+	}
+	actS := "none"
+	if len(act) > 0 {
+		actS = strings.Join(act, ",")
+	}
+	d := m.sty(t.Dim, t.Bar)
+	left := d.Render(" ["+time.Now().Format("15:04")+"] [") + m.sty(t.Me, t.Bar).Render("you") + d.Render("] ")
+	if c != nil {
+		left += d.Render(fmt.Sprintf("[%d:", m.indexOf(c.JID)+1)) + m.sty(t.Fg, t.Bar).Render(c.Name) + d.Render("] ")
+	}
+	left += d.Render("[Act: ") + m.sty(t.Unread, t.Bar).Render(actS) + d.Render("]")
+	mode := m.sty(t.ModeFg, t.Modes[m.mode]).Bold(true).Render(" " + m.mode + " ")
+	gap := m.w - ansi.StringWidthWc(left) - ansi.StringWidthWc(mode)
+	if gap < 1 {
+		return m.fit(left, m.w-ansi.StringWidthWc(mode), t.Bar) + mode
+	}
+	return left + m.sty("", t.Bar).Render(strings.Repeat(" ", gap)) + mode
+}
+
+func (m *model) inputLine() string {
+	t := m.th()
+	cursor := m.sty(t.Bg, t.Fg).Render(" ")
+	var s string
+	switch m.mode {
+	case "COMMAND":
+		s = m.sty(t.Fg, t.Bg).Render(":"+cleanLine(string(m.cmd))) + cursor
+	case "SEARCH":
+		s = m.sty(t.Search, t.Bg).Render("/"+cleanLine(string(m.cmd))) + cursor
+	default:
+		name := ""
+		if c := m.openChatPtr(); c != nil {
+			name = c.Name
+		}
+		s = m.sty(t.Active, t.Bg).Render(" [" + name + "] ")
+		switch {
+		case m.mode == "INSERT":
+			// show the tail of a long draft so the cursor stays visible
+			d := cleanLine(string(m.draft))
+			room := m.w - ansi.StringWidthWc(s) - 2
+			if w := ansi.StringWidthWc(d); w > room {
+				d = ansi.TruncateLeftWc(d, w-room, "…")
+			}
+			s += m.sty(t.Fg, t.Bg).Render(d) + cursor
+		case len(m.draft) > 0 && m.status != "":
+			s += m.sty(t.Fg, t.Bg).Render(cleanLine(string(m.draft))) + m.sty(t.Warn, t.Bg).Render("  "+m.status)
+		case len(m.draft) > 0:
+			s += m.sty(t.Fg, t.Bg).Render(cleanLine(string(m.draft)))
+		default:
+			s += m.sty(t.Dim, t.Bg).Render(m.status)
+		}
+	}
+	return m.fit(s, m.w, t.Bg)
+}
+
+func (m *model) loginView() string {
+	t := m.th()
+	var b strings.Builder
+	b.WriteString(m.sty(t.Active, "").Bold(true).Render("wa-tui · link this terminal to WhatsApp") + "\n\n")
+	b.WriteString("On your phone: WhatsApp → Settings → Linked devices → Link a device, then scan:\n\n")
+	if m.pairCode != "" {
+		b.WriteString("Or choose “Link with phone number instead” and enter: " + m.sty(t.Warn, "").Bold(true).Render(m.pairCode) + "\n\n")
+	}
+	if m.qr == "" {
+		b.WriteString(m.sty(t.Dim, "").Render("waiting for a QR code…") + "\n")
+	} else {
+		b.WriteString(m.qr)
+	}
+	b.WriteString("\n" + m.sty(t.Dim, "").Render(m.status+"  ·  q to quit"))
+	return b.String()
+}

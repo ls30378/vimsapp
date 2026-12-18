@@ -1,0 +1,156 @@
+package main
+
+import (
+	"database/sql"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+// Msg is one chat message as the TUI shows it.
+type Msg struct {
+	Chat       string
+	ID         string
+	Sender     string
+	SenderName string
+	FromMe     bool
+	TS         time.Time
+	Text       string
+}
+
+// Chat is a conversation with its most recent messages.
+type Chat struct {
+	JID     string
+	Name    string
+	Group   bool
+	Unread  int
+	Last    time.Time
+	Msgs    []Msg
+	Members []string
+}
+
+// Store keeps a local copy of messages and chat names. whatsmeow does not store
+// message history, so without this the TUI would start empty on every launch.
+type Store struct{ db *sql.DB }
+
+const schema = `
+CREATE TABLE IF NOT EXISTS messages (
+	chat TEXT NOT NULL, id TEXT NOT NULL, sender TEXT, sender_name TEXT,
+	from_me INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL, text TEXT NOT NULL,
+	PRIMARY KEY (chat, id)
+);
+CREATE INDEX IF NOT EXISTS messages_chat_ts ON messages (chat, ts);
+CREATE TABLE IF NOT EXISTS chats (
+	jid TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', unread INTEGER NOT NULL DEFAULT 0,
+	is_group INTEGER NOT NULL DEFAULT 0
+);`
+
+func OpenStore(path string) (*Store, error) {
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(schema); err != nil {
+		return nil, err
+	}
+	return &Store{db: db}, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+// SaveMsgs stores messages it doesn't have yet and returns how many were new.
+func (s *Store) SaveMsgs(msgs []Msg) (int, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	stmt, err := tx.Prepare(`INSERT OR IGNORE INTO messages (chat, id, sender, sender_name, from_me, ts, text) VALUES (?,?,?,?,?,?,?)`)
+	if err != nil {
+		tx.Rollback()
+		return 0, err
+	}
+	defer stmt.Close()
+	added := 0
+	for _, m := range msgs {
+		res, err := stmt.Exec(m.Chat, m.ID, m.Sender, m.SenderName, m.FromMe, m.TS.Unix(), m.Text)
+		if err != nil {
+			tx.Rollback()
+			return 0, err
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			added++
+		}
+	}
+	return added, tx.Commit()
+}
+
+// SetChat records a chat's name (an empty name keeps the stored one).
+func (s *Store) SetChat(jid, name string, group bool) error {
+	_, err := s.db.Exec(`INSERT INTO chats (jid, name, is_group) VALUES (?,?,?)
+		ON CONFLICT(jid) DO UPDATE SET name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE chats.name END,
+		is_group = excluded.is_group`, jid, name, group)
+	return err
+}
+
+func (s *Store) SetUnread(jid string, n int) error {
+	_, err := s.db.Exec(`INSERT INTO chats (jid, unread) VALUES (?,?) ON CONFLICT(jid) DO UPDATE SET unread = excluded.unread`, jid, n)
+	return err
+}
+
+func (s *Store) AddUnread(jid string) error {
+	_, err := s.db.Exec(`INSERT INTO chats (jid, unread) VALUES (?,1) ON CONFLICT(jid) DO UPDATE SET unread = chats.unread + 1`, jid)
+	return err
+}
+
+// LoadChats returns every chat that has messages, with its last perChat messages, oldest first.
+func (s *Store) LoadChats(perChat int) ([]*Chat, error) {
+	chats := map[string]*Chat{}
+	rows, err := s.db.Query(`SELECT chat, id, sender, sender_name, from_me, ts, text FROM (
+		SELECT *, ROW_NUMBER() OVER (PARTITION BY chat ORDER BY ts DESC, rowid DESC) AS rn FROM messages
+	) WHERE rn <= ? ORDER BY ts, rowid`, perChat)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var m Msg
+		var ts int64
+		var sender, senderName sql.NullString
+		if err := rows.Scan(&m.Chat, &m.ID, &sender, &senderName, &m.FromMe, &ts, &m.Text); err != nil {
+			return nil, err
+		}
+		m.Sender, m.SenderName, m.TS = sender.String, cleanLine(senderName.String), time.Unix(ts, 0)
+		m.Text = clean(m.Text)
+		c := chats[m.Chat]
+		if c == nil {
+			c = &Chat{JID: m.Chat}
+			chats[m.Chat] = c
+		}
+		c.Msgs = append(c.Msgs, m)
+		c.Last = m.TS
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	meta, err := s.db.Query(`SELECT jid, name, unread, is_group FROM chats`)
+	if err != nil {
+		return nil, err
+	}
+	defer meta.Close()
+	for meta.Next() {
+		var jid, name string
+		var unread int
+		var group bool
+		if err := meta.Scan(&jid, &name, &unread, &group); err != nil {
+			return nil, err
+		}
+		if c := chats[jid]; c != nil {
+			c.Name, c.Unread, c.Group = cleanLine(name), unread, group
+		}
+	}
+	out := make([]*Chat, 0, len(chats))
+	for _, c := range chats {
+		out = append(out, c)
+	}
+	return out, meta.Err()
+}

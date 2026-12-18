@@ -1,0 +1,67 @@
+# wa-tui
+
+A terminal WhatsApp client with vim keys. It signs in as a **linked device** (like WhatsApp Web), so your phone stays the main device.
+
+Built on [whatsmeow](https://github.com/tulir/whatsmeow), an unofficial library for WhatsApp's multi-device protocol, and [Bubble Tea](https://github.com/charmbracelet/bubbletea). Unofficial clients can get an account flagged; try it with a number you can afford to lose.
+
+## Run
+
+```sh
+go build -o wa-tui . && ./wa-tui
+```
+
+On first start it shows a QR code: on your phone open **Settings → Linked devices → Link a device** and scan it. If the QR won't scan in your terminal, use a pairing code instead:
+
+```sh
+./wa-tui -pair-phone 38344123456   # your number, country code, digits only
+```
+
+After linking, the phone sends recent history; chats fill in as it arrives.
+
+Files: session, message cache and log in `~/.local/share/wa-tui/`; settings in `~/.config/wa-tui/config.json`. To unlink, remove the device on the phone and delete `session.db`.
+
+## Keys
+
+| Key | Action |
+|---|---|
+| `j` / `k` | move in chat list, scroll in a chat |
+| `gg` / `G` | top / bottom |
+| `l` / `Enter` | open chat |
+| `h` | back to chat list |
+| `J` / `K` | next / previous chat |
+| `i` | write a message, `Enter` sends, `Esc` back to NORMAL, `Ctrl-w` / `Ctrl-u` delete word / line |
+| `/` | search chats |
+| `Space e` | show / hide chat list |
+| `Space i` | show / hide info panel |
+| `Space t` | theme picker (live preview, `Enter` keep, `Esc` cancel) |
+| `T` | next theme |
+| `Ctrl-d` / `Ctrl-u` | scroll half a page |
+| `?` | help |
+| `:3`, `:b ana` | open chat by number / name |
+| `:read` | mark everything read |
+| `:colo nord`, `:colo` | set theme / list themes |
+| `:set list`, `:set nolist`, `:set info`, `:set noinfo` | panels |
+| `:q`, `Ctrl-c` | quit |
+
+## Themes
+
+Built in: `whatsapp`, `tokyonight`, `gruvbox`, `nord`, `rosepine`, `catppuccin`, `latte`. The theme and panel state are saved to the config file when you change them.
+
+Add your own under `themes`. A theme starts as a copy of its `base` (default `whatsapp`), so list only the colours you change:
+
+```json
+{
+  "theme": "mine",
+  "show_list": true,
+  "show_info": true,
+  "themes": {
+    "mine": { "base": "gruvbox", "label": "My gruvbox", "active": "#d65d0e", "me": "#98971a" }
+  }
+}
+```
+
+Keys: `bg panel bar fg dim faint border active sel_bg open_bg me unread warn search mode_fg`, `modes` (`NORMAL INSERT COMMAND SEARCH THEME`) and `nicks` (list of colours for names in groups).
+
+## Not yet
+
+Media download/preview, replies/quotes, reactions, edits/deletes, sending files, notifications.

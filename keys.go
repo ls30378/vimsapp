@@ -1,0 +1,295 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+// Key handling for each mode, and the : commands.
+
+func (m *model) key(k tea.KeyMsg) tea.Cmd {
+	s := k.String()
+	if m.login {
+		if s == "ctrl+c" || s == "q" {
+			return tea.Quit
+		}
+		return nil
+	}
+	switch m.mode {
+	case "INSERT":
+		return m.keyInsert(k, s)
+	case "COMMAND", "SEARCH":
+		return m.keyPrompt(k, s)
+	case "THEME":
+		return m.keyTheme(s)
+	}
+	return m.keyNormal(s)
+}
+
+func (m *model) keyInsert(k tea.KeyMsg, s string) tea.Cmd {
+	switch s {
+	case "esc", "ctrl+c":
+		m.mode = "NORMAL"
+	case "enter":
+		text := strings.TrimSpace(string(m.draft))
+		if text == "" || m.openJID == "" {
+			return nil
+		}
+		m.draft, m.scroll, m.status = nil, 0, "sending…"
+		return m.wa.Send(m.openJID, text)
+	case "backspace":
+		if len(m.draft) > 0 {
+			m.draft = m.draft[:len(m.draft)-1]
+		}
+	case "ctrl+u":
+		m.draft = nil
+	case "ctrl+w":
+		d := strings.TrimRight(string(m.draft), " ")
+		if i := strings.LastIndexByte(d, ' '); i >= 0 {
+			m.draft = []rune(d[:i+1])
+		} else {
+			m.draft = nil
+		}
+	case "space":
+		m.draft = append(m.draft, ' ')
+	default:
+		if k.Type == tea.KeyRunes || k.Type == tea.KeySpace {
+			m.draft = append(m.draft, []rune(strings.ReplaceAll(string(k.Runes), "\n", " "))...)
+		}
+	}
+	return nil
+}
+
+func (m *model) keyPrompt(k tea.KeyMsg, s string) tea.Cmd {
+	search := m.mode == "SEARCH"
+	switch s {
+	case "esc", "ctrl+c":
+		m.mode, m.cmd = "NORMAL", nil
+		if search {
+			m.filter = ""
+		}
+	case "enter":
+		cmd := string(m.cmd)
+		m.mode, m.cmd = "NORMAL", nil
+		if search {
+			m.status = fmt.Sprintf("%d match", len(m.visible()))
+			if list := m.visible(); len(list) > 0 {
+				m.selJID = list[0].JID
+			}
+			return nil
+		}
+		return m.exec(cmd)
+	case "backspace":
+		if len(m.cmd) == 0 {
+			m.mode = "NORMAL"
+			if search {
+				m.filter = ""
+			}
+			return nil
+		}
+		m.cmd = m.cmd[:len(m.cmd)-1]
+	default:
+		if k.Type == tea.KeyRunes || k.Type == tea.KeySpace {
+			if k.Type == tea.KeySpace {
+				m.cmd = append(m.cmd, ' ')
+			} else {
+				m.cmd = append(m.cmd, []rune(strings.ReplaceAll(string(k.Runes), "\n", " "))...)
+			}
+		}
+	}
+	if search {
+		m.filter = string(m.cmd)
+		if list := m.visible(); len(list) > 0 {
+			m.selJID = list[0].JID
+		}
+	}
+	return nil
+}
+
+func (m *model) keyTheme(s string) tea.Cmd {
+	n := len(m.themeIDs)
+	switch s {
+	case "j", "down":
+		m.pick = (m.pick + 1) % n
+		m.cfg.Theme = m.themeIDs[m.pick]
+	case "k", "up":
+		m.pick = (m.pick - 1 + n) % n
+		m.cfg.Theme = m.themeIDs[m.pick]
+	case "enter", "l":
+		m.mode = "NORMAL"
+		m.setTheme(m.cfg.Theme)
+		m.status = "colorscheme " + m.cfg.Theme
+	case "esc", "q", "ctrl+c":
+		m.mode = "NORMAL"
+		m.cfg.Theme = m.prevTh
+	}
+	return nil
+}
+
+func (m *model) keyNormal(s string) tea.Cmd {
+	list := m.focusOn == "list" && m.cfg.ShowList
+	if m.leader {
+		m.leader, m.status = false, ""
+		switch s {
+		case "e":
+			m.toggleList()
+		case "i":
+			m.cfg.ShowInfo = !m.cfg.ShowInfo
+			m.saveCfg()
+		case "t":
+			m.mode, m.prevTh, m.help = "THEME", m.cfg.Theme, false
+			for i, id := range m.themeIDs {
+				if id == m.cfg.Theme {
+					m.pick = i
+				}
+			}
+		}
+		return nil
+	}
+	if m.pendG {
+		m.pendG = false
+		if s == "g" {
+			if list {
+				if l := m.visible(); len(l) > 0 {
+					m.selJID = l[0].JID
+				}
+			} else {
+				m.scroll = 1 << 30 // clamped in View
+			}
+			return nil
+		}
+	}
+	switch s {
+	case "ctrl+c":
+		return tea.Quit
+	case "j", "down":
+		if list {
+			m.moveSel(1)
+		} else {
+			m.scroll = max(0, m.scroll-1)
+		}
+	case "k", "up":
+		if list {
+			m.moveSel(-1)
+		} else {
+			m.scroll++
+		}
+	case "ctrl+d":
+		m.scroll = max(0, m.scroll-m.logHeight()/2)
+	case "ctrl+u":
+		m.scroll += m.logHeight() / 2
+	case "g":
+		m.pendG = true
+	case "G":
+		if list {
+			if l := m.visible(); len(l) > 0 {
+				m.selJID = l[len(l)-1].JID
+			}
+		} else {
+			m.scroll = 0
+		}
+	case "l", "enter", "right":
+		if list {
+			return m.openChat(m.selJID)
+		}
+	case "h", "left":
+		m.focusOn, m.cfg.ShowList = "list", true
+	case " ":
+		m.leader, m.status = true, "<leader>  e list · i info · t theme"
+	case "tab":
+		if m.cfg.ShowList {
+			if m.focusOn == "list" {
+				m.focusOn = "chat"
+			} else {
+				m.focusOn = "list"
+			}
+		}
+	case "J":
+		return m.stepChat(1)
+	case "K":
+		return m.stepChat(-1)
+	case "T":
+		i := 0
+		for j, id := range m.themeIDs {
+			if id == m.cfg.Theme {
+				i = j
+			}
+		}
+		m.setTheme(m.themeIDs[(i+1)%len(m.themeIDs)])
+		m.status = "colorscheme " + m.cfg.Theme
+	case "i", "a":
+		var cmd tea.Cmd
+		if list {
+			cmd = m.openChat(m.selJID)
+		}
+		m.mode, m.focusOn, m.status = "INSERT", "chat", ""
+		return cmd
+	case ":":
+		m.mode, m.cmd, m.help = "COMMAND", nil, false
+	case "/":
+		m.mode, m.cmd, m.filter, m.focusOn, m.cfg.ShowList, m.help = "SEARCH", nil, "", "list", true, false
+	case "?":
+		m.help = !m.help
+	case "esc":
+		m.help, m.filter, m.status = false, "", ""
+	}
+	return nil
+}
+
+func (m *model) exec(c string) tea.Cmd {
+	c = strings.TrimSpace(c)
+	switch {
+	case c == "q" || c == "q!" || c == "qa" || c == "wq":
+		return tea.Quit
+	case c == "read":
+		m.status = "unread counts cleared here (no read receipts sent)"
+		for _, ch := range m.chats {
+			if ch.Unread > 0 {
+				m.clearUnread(ch) // sets status only on a DB error
+			}
+		}
+		return nil
+	case c == "help" || c == "h":
+		m.help = true
+	case c == "set list" || c == "set nolist":
+		if (c == "set list") != m.cfg.ShowList {
+			m.toggleList()
+		}
+	case c == "set info" || c == "set noinfo":
+		m.cfg.ShowInfo = c == "set info"
+		m.saveCfg()
+	case c == "colo" || c == "colorscheme":
+		m.status = "themes: " + strings.Join(m.themeIDs, " ")
+	case strings.HasPrefix(c, "colo ") || strings.HasPrefix(c, "colorscheme "):
+		name := strings.TrimSpace(c[strings.IndexByte(c, ' '):])
+		if _, ok := m.themes[name]; !ok {
+			m.status = "E185: Cannot find color scheme " + name
+			return nil
+		}
+		m.setTheme(name)
+		m.status = "colorscheme " + name
+	case strings.HasPrefix(c, "b ") || strings.HasPrefix(c, "buffer "):
+		q := strings.ToLower(strings.TrimSpace(c[strings.IndexByte(c, ' '):]))
+		for _, ch := range m.chats {
+			if strings.Contains(strings.ToLower(ch.Name), q) {
+				return m.openChat(ch.JID)
+			}
+		}
+		m.status = "E94: no matching chat for " + q
+	default:
+		if n, err := strconv.Atoi(c); err == nil {
+			if n >= 1 && n <= len(m.chats) {
+				return m.openChat(m.chats[n-1].JID)
+			}
+			m.status = fmt.Sprintf("E86: chat %d does not exist", n)
+			return nil
+		}
+		if c != "" {
+			m.status = "E492: Not an editor command: " + c
+		}
+	}
+	return nil
+}
