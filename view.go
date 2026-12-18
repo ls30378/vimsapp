@@ -62,9 +62,17 @@ func (m *model) render() string {
 		return m.loginView()
 	}
 	t := m.th()
-	showList := m.cfg.ShowList
+	showList := m.cfg.ShowList && m.w >= listW+1+30
 	showInfo := (m.cfg.ShowInfo || m.mode == "THEME") && m.w >= 90
 	midH := m.logHeight()
+	if m.cfg.ShowList && !showList && m.focusOn == "list" {
+		// too narrow for list and messages side by side: show the list alone, like a phone,
+		// until a chat is opened (h brings it back)
+		if m.help {
+			return m.frame([][]string{m.helpLines(m.w, midH)}, []int{m.w}, midH)
+		}
+		return m.frame([][]string{m.listLines(m.w, midH, true)}, []int{m.w}, midH)
+	}
 	lw, iw := 0, 0
 	if showList {
 		lw = listW
@@ -79,7 +87,7 @@ func (m *model) render() string {
 	if showInfo {
 		seps++
 	}
-	cw := max(10, m.w-lw-iw-seps)
+	cw := max(1, m.w-lw-iw-seps)
 
 	var cols [][]string
 	var widths []int
@@ -111,6 +119,12 @@ func (m *model) render() string {
 		widths = append(widths, iw)
 	}
 
+	return m.frame(cols, widths, midH)
+}
+
+// frame stacks the top bar, the columns side by side, the status bar and the input line.
+func (m *model) frame(cols [][]string, widths []int, midH int) string {
+	t := m.th()
 	var b strings.Builder
 	b.WriteString(m.topBar())
 	for row := 0; row < midH; row++ {
@@ -120,7 +134,11 @@ func (m *model) render() string {
 		}
 	}
 	b.WriteByte('\n')
-	b.WriteString(m.statusBar())
+	if m.mode == "INSERT" && len(m.emoMatches) > 0 {
+		b.WriteString(m.emojiBar())
+	} else {
+		b.WriteString(m.statusBar())
+	}
 	b.WriteByte('\n')
 	b.WriteString(m.inputLine())
 	return b.String()
@@ -262,6 +280,12 @@ func (m *model) logLines(w, h int) []string {
 			}
 		}
 	}
+	// above the oldest message: how to get older ones, or that they're on the way
+	top := " -- k here loads older messages from your phone --"
+	if _, waiting := m.histAsk[c.JID]; waiting {
+		top = " -- loading older messages from your phone… --"
+	}
+	lines = append([]string{m.sty(t.Dim, t.Bg).Render(top)}, lines...)
 	var footer []string
 	if until, ok := m.typing[c.JID]; ok && time.Now().Before(until) {
 		footer = append(footer, m.sty(t.Dim, t.Bg).Render(" -!- typing…"))
@@ -270,6 +294,7 @@ func (m *model) logLines(w, h int) []string {
 	if m.scroll > maxScroll {
 		m.scroll = maxScroll
 	}
+	m.atTop = m.scroll >= maxScroll
 	if m.scroll > 0 {
 		footer = append(footer, m.sty(t.Warn, t.Bg).Render(fmt.Sprintf(" -- %d lines newer below · G to jump --", m.scroll)))
 	}

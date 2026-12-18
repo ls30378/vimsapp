@@ -30,6 +30,7 @@ Files: session, message cache and log in `~/.local/share/wa-tui/`; settings in `
 | `h` | back to chat list |
 | `J` / `K` | next / previous chat |
 | `i` | write a message, `Enter` sends, `Esc` back to NORMAL, `Ctrl-w` / `Ctrl-u` delete word / line |
+| `:` + 2 letters (INSERT) | emoji suggestions, like WhatsApp: `Tab`/`→`/`Ctrl-n` next, `Shift-Tab`/`←`/`Ctrl-p` previous, `Enter` insert, `Esc` close. A full code like `:thumbsup:` is replaced as you type the closing `:`. While the row is open, Enter picks an emoji; to send a message ending in a word like `:ok`, press Esc first |
 | `/` | search chats |
 | `Space e` | show / hide chat list |
 | `Space i` | show / hide info panel |
@@ -38,7 +39,8 @@ Files: session, message cache and log in `~/.local/share/wa-tui/`; settings in `
 | `Ctrl-d` / `Ctrl-u` | scroll half a page |
 | `?` | help |
 | `:3`, `:b ana` | open chat by number / name |
-| `:read` | mark everything read |
+| `:read` | clear unread counts |
+| `:history`, or `k` past the oldest message | ask your phone for 50 older messages in this chat (the phone must be online) |
 | `:colo nord`, `:colo` | set theme / list themes |
 | `:set list`, `:set nolist`, `:set info`, `:set noinfo` | panels |
 | `:q`, `Ctrl-c` | quit |

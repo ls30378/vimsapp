@@ -6,6 +6,7 @@ require (
 	github.com/charmbracelet/bubbletea v1.3.11
 	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/charmbracelet/x/ansi v0.11.6
+	github.com/kyokomi/emoji/v2 v2.2.14
 	github.com/mdp/qrterminal/v3 v3.2.1
 	go.mau.fi/libsignal v0.2.3
 	go.mau.fi/whatsmeow v0.0.0-20261216173742-6986d8707c02

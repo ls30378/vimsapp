@@ -30,19 +30,28 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 }
 
 func (m *model) keyInsert(k tea.KeyMsg, s string) tea.Cmd {
+	if m.keyEmoji(s) {
+		return nil
+	}
 	switch s {
 	case "esc", "ctrl+c":
-		m.mode = "NORMAL"
+		m.mode, m.emoMatches, m.emoSel, m.emoQuery = "NORMAL", nil, 0, ""
+		return nil
 	case "enter":
 		text := strings.TrimSpace(string(m.draft))
 		if text == "" || m.openJID == "" {
 			return nil
 		}
-		m.draft, m.scroll, m.status = nil, 0, "sending…"
+		m.draft, m.scroll, m.status, m.emoMatches, m.emoClosed = nil, 0, "sending…", nil, -1
 		return m.wa.Send(m.openJID, text)
 	case "backspace":
-		if len(m.draft) > 0 {
-			m.draft = m.draft[:len(m.draft)-1]
+		if n := len(m.draft); n > 0 {
+			last := m.draft[n-1]
+			m.draft = m.draft[:n-1]
+			// ❤️ is ❤ plus an invisible selector: remove the heart too, not just the selector
+			if last == '\ufe0f' && n > 1 {
+				m.draft = m.draft[:n-2]
+			}
 		}
 	case "ctrl+u":
 		m.draft = nil
@@ -60,6 +69,7 @@ func (m *model) keyInsert(k tea.KeyMsg, s string) tea.Cmd {
 			m.draft = append(m.draft, []rune(strings.ReplaceAll(string(k.Runes), "\n", " "))...)
 		}
 	}
+	m.updateEmoji()
 	return nil
 }
 
@@ -174,12 +184,17 @@ func (m *model) keyNormal(s string) tea.Cmd {
 	case "k", "up":
 		if list {
 			m.moveSel(-1)
+		} else if m.atTop {
+			return m.loadOlder() // scrolling past the oldest message fetches more, like WhatsApp Web
 		} else {
 			m.scroll++
 		}
 	case "ctrl+d":
 		m.scroll = max(0, m.scroll-m.logHeight()/2)
 	case "ctrl+u":
+		if m.atTop {
+			return m.loadOlder()
+		}
 		m.scroll += m.logHeight() / 2
 	case "g":
 		m.pendG = true
@@ -252,6 +267,8 @@ func (m *model) exec(c string) tea.Cmd {
 			}
 		}
 		return nil
+	case c == "history" || c == "older":
+		return m.loadOlder()
 	case c == "help" || c == "h":
 		m.help = true
 	case c == "set list" || c == "set nolist":

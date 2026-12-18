@@ -1,0 +1,77 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func TestScrollingPastTheTopAsksForOlderMessages(t *testing.T) {
+	m := testModel(t)
+	press(m, "l") // open Ana, focus the messages
+	_ = m.View()
+	press(m, "g", "g")
+	_ = m.View()
+	if !strings.Contains(screen(m), "k here loads older messages") {
+		t.Fatal("the top of the chat should say how to load more")
+	}
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("k")})
+	if cmd == nil {
+		t.Fatal("k at the top should send a request")
+	}
+	if _, ok := m.histAsk["ana@s.whatsapp.net"]; !ok || !strings.Contains(screen(m), "loading older messages") {
+		t.Fatal("the request should be shown as pending")
+	}
+	if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("k")}); cmd != nil {
+		t.Fatal("a second k while waiting must not ask again")
+	}
+}
+
+func TestOlderMessagesFromThePhoneAppearAndSurviveAReload(t *testing.T) {
+	m := testModel(t)
+	chat := "ana@s.whatsapp.net"
+	c := m.chat(chat)
+	// what the cache holds now, then 60 older messages arriving from the phone
+	if _, err := m.wa.st.SaveMsgs(c.Msgs); err != nil {
+		t.Fatal(err)
+	}
+	var older []Msg
+	base := c.Msgs[0].TS.Add(-time.Hour)
+	for i := 0; i < 60; i++ {
+		older = append(older, Msg{Chat: chat, ID: fmt.Sprintf("old%d", i), SenderName: "Ana", TS: base.Add(time.Duration(i) * time.Second), Text: "old"})
+	}
+	n, err := m.wa.st.SaveMsgs(older)
+	if err != nil || n != 60 {
+		t.Fatalf("saved %d err %v", n, err)
+	}
+	before := len(c.Msgs)
+	m.histAsk[chat] = time.Now()
+	m.Update(historyMsg{added: map[string]int{chat: n}})
+	if len(c.Msgs) != before+60 || c.Msgs[0].ID != "old0" || m.status != "loaded 60 older messages" {
+		t.Fatalf("msgs %d first %s status %q", len(c.Msgs), c.Msgs[0].ID, m.status)
+	}
+	if m.limits[chat] != before+60 {
+		t.Fatalf("limit %d", m.limits[chat])
+	}
+}
+
+func TestNoOlderMessagesIsReported(t *testing.T) {
+	m := testModel(t)
+	m.histAsk[m.openJID] = time.Now()
+	m.Update(historyMsg{added: map[string]int{m.openJID: 0}})
+	if !strings.Contains(m.status, "start of the chat") {
+		t.Fatalf("status %q", m.status)
+	}
+}
+
+func TestHistoryCommand(t *testing.T) {
+	m := testModel(t)
+	press(m, ":", "h", "i", "s", "t", "o", "r", "y")
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal(":history should send a request")
+	}
+}

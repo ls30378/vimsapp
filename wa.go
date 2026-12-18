@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	waLog "go.mau.fi/whatsmeow/util/log"
@@ -34,7 +35,9 @@ type (
 		chat    string
 		members []string
 	}
-	sentMsg struct {
+	// historyMsg reports older messages the phone sent on request, per chat
+	historyMsg struct{ added map[string]int }
+	sentMsg    struct {
 		m    Msg
 		chat string
 		text string // what was typed, returned to the input line if sending fails
@@ -239,8 +242,10 @@ func (w *WA) ChatName(ctx context.Context, jidStr string) string {
 }
 
 func (w *WA) importHistory(ctx context.Context, e *events.HistorySync) {
-	var batch []Msg
+	total := 0
+	added := map[string]int{}
 	for _, conv := range e.Data.GetConversations() {
+		var batch []Msg
 		raw, err := types.ParseJID(conv.GetID())
 		if err != nil || skipChat(raw) {
 			continue
@@ -266,12 +271,44 @@ func (w *WA) importHistory(ctx context.Context, e *events.HistorySync) {
 				batch = append(batch, m)
 			}
 		}
+		n, err := w.st.SaveMsgs(batch)
+		if err != nil {
+			w.log.Errorf("save history: %v", err)
+		}
+		added[chat.String()] += n
+		total += len(batch)
 	}
-	if _, err := w.st.SaveMsgs(batch); err != nil {
-		w.log.Errorf("save history: %v", err)
+	if e.Data.GetSyncType() == waHistorySync.HistorySync_ON_DEMAND {
+		w.send(historyMsg{added: added})
+		return
 	}
-	w.send(statusMsg(fmt.Sprintf("history sync: %d messages", len(batch))))
+	w.send(statusMsg(fmt.Sprintf("history sync: %d messages", total)))
 	w.send(reloadMsg{})
+}
+
+// historyBatch is how many older messages one request asks the phone for (whatsmeow's advice).
+const historyBatch = 50
+
+// RequestHistory asks the phone for the messages before oldest in a chat. The phone must be
+// online; its answer arrives later as an on-demand history sync (importHistory).
+func (w *WA) RequestHistory(chat string, oldest Msg) tea.Cmd {
+	return func() tea.Msg {
+		jid, err := types.ParseJID(chat)
+		if err != nil {
+			return statusMsg("older messages: " + err.Error())
+		}
+		info := &types.MessageInfo{
+			MessageSource: types.MessageSource{Chat: jid, IsFromMe: oldest.FromMe},
+			ID:            oldest.ID,
+			Timestamp:     oldest.TS,
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if _, err := w.cli.SendPeerMessage(ctx, w.cli.BuildHistorySyncRequest(info, historyBatch)); err != nil {
+			return statusMsg("older messages: " + cleanLine(err.Error()))
+		}
+		return nil
+	}
 }
 
 // LoadChats reads chats from the store and fills in names it can resolve now.

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -22,7 +23,7 @@ var keymap = [][2]string{
 	{"j / k", "move down / up, scroll"}, {"gg / G", "top / bottom"}, {"l / Enter", "open chat"},
 	{"h", "back to chat list"}, {"Space e", "show / hide chat list"}, {"Space i", "show / hide info panel"},
 	{"Space t", "pick colour theme"}, {"T", "next colour theme"}, {"J / K", "next / previous chat"},
-	{"i", "write a message (INSERT)"}, {"Esc", "back to NORMAL"}, {"/", "search chats"},
+	{"i", "write a message (INSERT)"}, {":smi", "emoji while writing: Tab, Enter"}, {":history", "older messages (or k at the top)"}, {"Esc", "back to NORMAL"}, {"/", "search chats"},
 	{":", "command  :3  :b ana  :read  :q"}, {":colo", ":colo nord  :set nolist"},
 	{"Ctrl-d / u", "scroll half page"}, {"?", "toggle this help"},
 }
@@ -60,6 +61,17 @@ type model struct {
 	prevTh  string
 	typing  map[string]time.Time
 	unsent  map[string]string // drafts kept per chat while another chat is open
+
+	// emoji suggestions while typing ":name" in INSERT mode
+	emoMatches []emojiEntry
+	emoSel     int
+	emoStart   int // where the ":" is in the draft
+	emoClosed  int // the ":" whose suggestions were closed with Esc, or -1
+	emoQuery   string
+
+	limits  map[string]int       // chats showing more than the usual 400 messages
+	histAsk map[string]time.Time // chats waiting for older messages from the phone
+	atTop   bool                 // the open chat is scrolled to its oldest message
 }
 
 func newModel(wa *WA, cfg *Config, themes map[string]Theme, order []string, login bool) *model {
@@ -67,7 +79,7 @@ func newModel(wa *WA, cfg *Config, themes map[string]Theme, order []string, logi
 		cfg.Theme = "whatsapp"
 	}
 	m := &model{wa: wa, cfg: cfg, themes: themes, themeIDs: order, login: login, focusOn: "list", mode: "NORMAL",
-		typing: map[string]time.Time{}, unsent: map[string]string{}, status: "? for keys"}
+		typing: map[string]time.Time{}, unsent: map[string]string{}, emoClosed: -1, limits: map[string]int{}, histAsk: map[string]time.Time{}, status: "? for keys"}
 	if login {
 		m.status = "not linked yet"
 	}
@@ -141,6 +153,54 @@ func (m *model) clearUnread(c *Chat) {
 	}
 }
 
+// historyWait is how long to wait for the phone to answer a request for older messages.
+const historyWait = 30 * time.Second
+
+// loadOlder asks the phone for the messages before the oldest one shown in the open chat.
+func (m *model) loadOlder() tea.Cmd {
+	c := m.openChatPtr()
+	if c == nil || len(c.Msgs) == 0 {
+		return nil
+	}
+	if at, ok := m.histAsk[c.JID]; ok && time.Since(at) < historyWait {
+		m.status = "still waiting for older messages from your phone…"
+		return nil
+	}
+	m.histAsk[c.JID] = time.Now()
+	m.status = "asking your phone for older messages…"
+	return m.wa.RequestHistory(c.JID, c.Msgs[0])
+}
+
+// applyHistory shows older messages the phone sent: each chat's window grows by what came.
+func (m *model) applyHistory(added map[string]int) tea.Cmd {
+	unknown := false
+	for chat, n := range added {
+		_, asked := m.histAsk[chat]
+		delete(m.histAsk, chat)
+		c := m.chat(chat)
+		if c == nil {
+			unknown = true
+			continue
+		}
+		limit := max(m.limits[chat], len(c.Msgs)) + n
+		m.limits[chat] = limit
+		if msgs, err := m.wa.st.LoadChatMsgs(chat, limit); err == nil {
+			c.Msgs = msgs
+		}
+		if asked && chat == m.openJID {
+			if n == 0 {
+				m.status = "no older messages: this is the start of the chat"
+			} else {
+				m.status = fmt.Sprintf("loaded %d older messages", n)
+			}
+		}
+	}
+	if unknown {
+		return func() tea.Msg { return reloadMsg{} }
+	}
+	return nil
+}
+
 // joinDrafts merges two pieces of unsent text so neither is lost.
 func joinDrafts(a, b string) string {
 	switch {
@@ -167,6 +227,7 @@ func (m *model) switchDraft(jid string) {
 		return
 	}
 	m.park(m.openJID, string(m.draft))
+	m.emoMatches, m.emoClosed, m.emoSel, m.emoQuery = nil, -1, 0, ""
 	m.draft = []rune(m.unsent[jid])
 	delete(m.unsent, jid)
 }
@@ -234,7 +295,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 	case tickMsg:
+		for chat, at := range m.histAsk {
+			if time.Since(at) > historyWait {
+				delete(m.histAsk, chat)
+				m.status = "no older messages came: the phone must be online, or there are none"
+			}
+		}
 		return m, tick()
+	case historyMsg:
+		return m, m.applyHistory(msg.added)
 	case qrMsg:
 		var b bytes.Buffer
 		qrterminal.GenerateHalfBlock(string(msg), qrterminal.L, &b)
@@ -260,6 +329,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.chats = chats
+		for _, c := range m.chats { // keep the extra history loaded for a chat
+			if limit := m.limits[c.JID]; limit > len(c.Msgs) {
+				if msgs, err := m.wa.st.LoadChatMsgs(c.JID, limit); err == nil {
+					c.Msgs = msgs
+				}
+			}
+		}
 		m.sortChats()
 		if m.chat(m.openJID) == nil && len(m.chats) > 0 {
 			m.switchDraft(m.chats[0].JID)
@@ -283,6 +359,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.mode = "NORMAL"
 				}
 				m.status = "send failed: " + reason + " · text is back in the input, i then Enter to retry"
+				m.emoClosed = -1
+				if m.mode == "INSERT" {
+					m.updateEmoji() // the draft changed under the emoji picker
+				} else {
+					m.emoMatches, m.emoSel, m.emoQuery = nil, 0, ""
+				}
 			} else {
 				m.park(msg.chat, msg.text)
 				name := msg.chat

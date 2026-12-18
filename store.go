@@ -102,12 +102,36 @@ func (s *Store) AddUnread(jid string) error {
 	return err
 }
 
+// LoadChatMsgs returns a chat's last limit messages, oldest first.
+func (s *Store) LoadChatMsgs(chat string, limit int) ([]Msg, error) {
+	rows, err := s.db.Query(`SELECT id, sender, sender_name, from_me, ts, text FROM (
+		SELECT rowid AS rid, * FROM messages WHERE chat = ? ORDER BY ts DESC, rowid DESC LIMIT ?
+	) ORDER BY ts, rid`, chat, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Msg
+	for rows.Next() {
+		m := Msg{Chat: chat}
+		var ts int64
+		var sender, senderName sql.NullString
+		if err := rows.Scan(&m.ID, &sender, &senderName, &m.FromMe, &ts, &m.Text); err != nil {
+			return nil, err
+		}
+		m.Sender, m.SenderName, m.TS = sender.String, cleanLine(senderName.String), time.Unix(ts, 0)
+		m.Text = clean(m.Text)
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 // LoadChats returns every chat that has messages, with its last perChat messages, oldest first.
 func (s *Store) LoadChats(perChat int) ([]*Chat, error) {
 	chats := map[string]*Chat{}
 	rows, err := s.db.Query(`SELECT chat, id, sender, sender_name, from_me, ts, text FROM (
-		SELECT *, ROW_NUMBER() OVER (PARTITION BY chat ORDER BY ts DESC, rowid DESC) AS rn FROM messages
-	) WHERE rn <= ? ORDER BY ts, rowid`, perChat)
+		SELECT rowid AS rid, *, ROW_NUMBER() OVER (PARTITION BY chat ORDER BY ts DESC, rowid DESC) AS rn FROM messages
+	) WHERE rn <= ? ORDER BY ts, rid`, perChat)
 	if err != nil {
 		return nil, err
 	}
