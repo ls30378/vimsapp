@@ -204,7 +204,7 @@ func (m *model) applyHistory(reply historyMsg) tea.Cmd {
 		m.limits[chat] = limit
 		msgs, err := m.wa.st.LoadChatMsgs(chat, limit)
 		if err != nil {
-			m.status = "older messages: " + cleanLine(err.Error())
+			failed = "older messages: " + cleanLine(err.Error())
 			continue
 		}
 		c.Msgs = msgs

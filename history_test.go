@@ -142,8 +142,14 @@ func TestOneFailedChatDoesNotDropTheOthers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	m.histAsk[ana], m.histAsk[fam] = time.Now(), time.Now()
-	m.Update(historyMsg{got: map[string]int{ana: 0, fam: 5}, err: map[string]error{ana: errorString("disk full")}})
+	m.openJID = fam // the chat that succeeds is open, so it writes a status the error must win over
+	for i := 0; i < 20; i++ { // map order is random: repeat
+		m.histAsk[ana], m.histAsk[fam] = time.Now(), time.Now()
+		m.Update(historyMsg{got: map[string]int{ana: 0, fam: 5}, err: map[string]error{ana: errorString("disk full")}})
+		if strings.Contains(m.status, "loaded") {
+			t.Fatalf("the error was hidden: %q", m.status)
+		}
+	}
 	if _, waiting := m.histAsk[ana]; waiting || m.histDone[ana] {
 		t.Fatal("the failed chat should be free to retry and not marked as started")
 	}
