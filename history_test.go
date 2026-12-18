@@ -133,3 +133,21 @@ func TestFailedSaveOrNothingNewIsNotTheStart(t *testing.T) {
 		t.Fatal("loading older messages must still work")
 	}
 }
+
+func TestOneFailedChatDoesNotDropTheOthers(t *testing.T) {
+	m := testModel(t)
+	ana, fam := "ana@s.whatsapp.net", "fam@g.us"
+	for _, c := range m.chats {
+		if _, err := m.wa.st.SaveMsgs(c.Msgs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.histAsk[ana], m.histAsk[fam] = time.Now(), time.Now()
+	m.Update(historyMsg{got: map[string]int{ana: 0, fam: 5}, err: map[string]error{ana: errorString("disk full")}})
+	if _, waiting := m.histAsk[ana]; waiting || m.histDone[ana] {
+		t.Fatal("the failed chat should be free to retry and not marked as started")
+	}
+	if m.limits[fam] == 0 || !strings.Contains(m.status, "could not save") {
+		t.Fatalf("other chat limit %d, status %q", m.limits[fam], m.status)
+	}
+}

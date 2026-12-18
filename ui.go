@@ -181,10 +181,16 @@ func (m *model) loadOlder() tea.Cmd {
 // the cache already had says nothing about that.
 func (m *model) applyHistory(reply historyMsg) tea.Cmd {
 	unknown := false
+	failed := ""
+	defer func() { // an error must not be hidden by another chat's success message
+		if failed != "" {
+			m.status = failed
+		}
+	}()
 	for chat, n := range reply.got {
 		if err := reply.err[chat]; err != nil { // only this chat failed; the others still count
 			delete(m.histAsk, chat)
-			m.status = "older messages: could not save: " + cleanLine(err.Error())
+			failed = "older messages: could not save: " + cleanLine(err.Error())
 			continue
 		}
 		_, asked := m.histAsk[chat]
