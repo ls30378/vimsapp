@@ -1,4 +1,4 @@
-package main
+package ui
 
 import (
 	"fmt"
@@ -9,6 +9,9 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/ls30378/wa-tui/internal/store"
+	"github.com/ls30378/wa-tui/internal/text"
+	"github.com/ls30378/wa-tui/internal/theme"
 )
 
 // Rendering: the frame is built line by line so every line is exactly the terminal width.
@@ -145,9 +148,9 @@ func (m *model) frame(cols [][]string, widths []int, midH int) string {
 	return b.String()
 }
 
-func (m *model) openChatPtr() *Chat { return m.chat(m.openJID) }
+func (m *model) openChatPtr() *store.Chat { return m.chat(m.openJID) }
 
-func (m *model) kindLabel(c *Chat) string {
+func (m *model) kindLabel(c *store.Chat) string {
 	if c == nil {
 		return ""
 	}
@@ -382,7 +385,7 @@ func (m *model) helpLines(w, h int) []string {
 	for _, k := range keymap {
 		lines = append(lines, m.sty(t.Me, t.Bg).Render(fmt.Sprintf("  %-14s", k[0]))+m.sty(t.Fg, t.Bg).Render(k[1]))
 	}
-	lines = append(lines, "", m.sty(t.Dim, t.Bg).Render("  config: "+configPath()))
+	lines = append(lines, "", m.sty(t.Dim, t.Bg).Render("  config: "+theme.ConfigPath()))
 	out := make([]string, h)
 	copy(out, lines)
 	return out
@@ -421,9 +424,9 @@ func (m *model) inputLine() string {
 	var s string
 	switch m.mode {
 	case "COMMAND":
-		s = m.sty(t.Fg, t.Bg).Render(":"+cleanLine(string(m.cmd))) + cursor
+		s = m.sty(t.Fg, t.Bg).Render(":"+text.CleanLine(string(m.cmd))) + cursor
 	case "SEARCH":
-		s = m.sty(t.Search, t.Bg).Render("/"+cleanLine(string(m.cmd))) + cursor
+		s = m.sty(t.Search, t.Bg).Render("/"+text.CleanLine(string(m.cmd))) + cursor
 	default:
 		name := ""
 		if c := m.openChatPtr(); c != nil {
@@ -433,16 +436,16 @@ func (m *model) inputLine() string {
 		switch {
 		case m.mode == "INSERT":
 			// show the tail of a long draft so the cursor stays visible
-			d := cleanLine(string(m.draft))
+			d := text.CleanLine(string(m.draft))
 			room := m.w - ansi.StringWidthWc(s) - 2
 			if w := ansi.StringWidthWc(d); w > room {
 				d = ansi.TruncateLeftWc(d, w-room, "…")
 			}
 			s += m.sty(t.Fg, t.Bg).Render(d) + cursor
 		case len(m.draft) > 0 && m.status != "":
-			s += m.sty(t.Fg, t.Bg).Render(cleanLine(string(m.draft))) + m.sty(t.Warn, t.Bg).Render("  "+m.status)
+			s += m.sty(t.Fg, t.Bg).Render(text.CleanLine(string(m.draft))) + m.sty(t.Warn, t.Bg).Render("  "+m.status)
 		case len(m.draft) > 0:
-			s += m.sty(t.Fg, t.Bg).Render(cleanLine(string(m.draft)))
+			s += m.sty(t.Fg, t.Bg).Render(text.CleanLine(string(m.draft)))
 		default:
 			s += m.sty(t.Dim, t.Bg).Render(m.status)
 		}

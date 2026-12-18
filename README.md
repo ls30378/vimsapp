@@ -7,13 +7,15 @@ Built on [whatsmeow](https://github.com/tulir/whatsmeow), an unofficial library 
 ## Run
 
 ```sh
-go build -o wa-tui . && ./wa-tui
+make run          # build bin/wa-tui and start it
 ```
+
+`make help` lists the other targets: `offline` (browse the cache without connecting), `debug`, `test`, `race`, `check` (format, vet and race tests, before a commit), `install`, `clean`.
 
 On first start it shows a QR code: on your phone open **Settings → Linked devices → Link a device** and scan it. If the QR won't scan in your terminal, use a pairing code instead:
 
 ```sh
-./wa-tui -pair-phone 38344123456   # your number, country code, digits only
+make run ARGS="-pair-phone 38344123456"   # your number, country code, digits only
 ```
 
 After linking, the phone sends recent history; chats fill in as it arrives.
@@ -67,3 +69,14 @@ Keys: `bg panel bar fg dim faint border active sel_bg open_bg me unread warn sea
 ## Not yet
 
 Media download/preview, replies/quotes, reactions, edits/deletes, sending files, notifications.
+
+## Layout
+
+```
+cmd/wa-tui/          main: flags, wiring, start-up
+internal/whatsapp/   whatsmeow client: events, history, sending, read receipts, logging
+internal/store/      SQLite cache of messages and chats
+internal/ui/         Bubble Tea model, keys, view, emoji picker, debug log
+internal/theme/      themes and the config file
+internal/text/       Clean: makes message text safe and predictable to draw
+```

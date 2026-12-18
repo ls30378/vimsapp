@@ -1,4 +1,4 @@
-package main
+package ui
 
 import (
 	"fmt"
@@ -7,6 +7,8 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ls30378/wa-tui/internal/store"
+	"github.com/ls30378/wa-tui/internal/whatsapp"
 )
 
 func TestScrollingPastTheTopAsksForOlderMessages(t *testing.T) {
@@ -35,21 +37,21 @@ func TestOlderMessagesFromThePhoneAppearAndSurviveAReload(t *testing.T) {
 	chat := "ana@s.whatsapp.net"
 	c := m.chat(chat)
 	// what the cache holds now, then 60 older messages arriving from the phone
-	if _, err := m.wa.st.SaveMsgs(c.Msgs); err != nil {
+	if _, err := m.st.SaveMsgs(c.Msgs); err != nil {
 		t.Fatal(err)
 	}
-	var older []Msg
+	var older []store.Msg
 	base := c.Msgs[0].TS.Add(-time.Hour)
 	for i := 0; i < 60; i++ {
-		older = append(older, Msg{Chat: chat, ID: fmt.Sprintf("old%d", i), SenderName: "Ana", TS: base.Add(time.Duration(i) * time.Second), Text: "old"})
+		older = append(older, store.Msg{Chat: chat, ID: fmt.Sprintf("old%d", i), SenderName: "Ana", TS: base.Add(time.Duration(i) * time.Second), Text: "old"})
 	}
-	n, err := m.wa.st.SaveMsgs(older)
+	n, err := m.st.SaveMsgs(older)
 	if err != nil || n != 60 {
 		t.Fatalf("saved %d err %v", n, err)
 	}
 	before := len(c.Msgs)
 	m.histAsk[chat] = time.Now()
-	m.Update(historyMsg{got: map[string]int{chat: n}})
+	m.Update(whatsapp.HistoryMsg{Got: map[string]int{chat: n}})
 	if len(c.Msgs) != before+60 || c.Msgs[0].ID != "old0" || m.status != "loaded 60 older messages" {
 		t.Fatalf("msgs %d first %s status %q", len(c.Msgs), c.Msgs[0].ID, m.status)
 	}
@@ -61,7 +63,7 @@ func TestOlderMessagesFromThePhoneAppearAndSurviveAReload(t *testing.T) {
 func TestNoOlderMessagesIsReported(t *testing.T) {
 	m := testModel(t)
 	m.histAsk[m.openJID] = time.Now()
-	m.Update(historyMsg{got: map[string]int{m.openJID: 0}, empty: map[string]bool{m.openJID: true}})
+	m.Update(whatsapp.HistoryMsg{Got: map[string]int{m.openJID: 0}, Empty: map[string]bool{m.openJID: true}})
 	if !strings.Contains(m.status, "start of the chat") {
 		t.Fatalf("status %q", m.status)
 	}
@@ -80,7 +82,7 @@ func TestStartOfChatStopsAsking(t *testing.T) {
 	m := testModel(t)
 	press(m, "l")
 	m.histAsk[m.openJID] = time.Now()
-	m.Update(historyMsg{got: map[string]int{m.openJID: 0}, empty: map[string]bool{m.openJID: true}})
+	m.Update(whatsapp.HistoryMsg{Got: map[string]int{m.openJID: 0}, Empty: map[string]bool{m.openJID: true}})
 	press(m, "g", "g")
 	if !strings.Contains(screen(m), "-- start of the chat --") {
 		t.Fatal("the top should say the chat starts here")
@@ -93,7 +95,7 @@ func TestStartOfChatStopsAsking(t *testing.T) {
 func TestFailedRequestCanBeRetriedAtOnce(t *testing.T) {
 	m := testModel(t)
 	m.histAsk[m.openJID] = time.Now()
-	m.Update(historyFailMsg{chat: m.openJID, err: errorString("not connected")})
+	m.Update(whatsapp.HistoryFailMsg{Chat: m.openJID, Err: errorString("not connected")})
 	if _, ok := m.histAsk[m.openJID]; ok {
 		t.Fatal("a failed request must not block a retry")
 	}
@@ -118,13 +120,13 @@ func TestCtrlUInTheNarrowListDoesNotAsk(t *testing.T) {
 func TestFailedSaveOrNothingNewIsNotTheStart(t *testing.T) {
 	m := testModel(t)
 	chat := m.openJID
-	if _, err := m.wa.st.SaveMsgs(m.chat(chat).Msgs); err != nil {
+	if _, err := m.st.SaveMsgs(m.chat(chat).Msgs); err != nil {
 		t.Fatal(err)
 	}
 	m.histAsk[chat] = time.Now()
-	m.Update(historyMsg{got: map[string]int{chat: 0}, err: map[string]error{chat: errorString("disk full")}})
+	m.Update(whatsapp.HistoryMsg{Got: map[string]int{chat: 0}, Err: map[string]error{chat: errorString("disk full")}})
 	m.histAsk[chat] = time.Now()
-	m.Update(historyMsg{got: map[string]int{chat: 0}}) // a batch with nothing readable
+	m.Update(whatsapp.HistoryMsg{Got: map[string]int{chat: 0}}) // a batch with nothing readable
 	if m.histDone[chat] {
 		t.Fatal("only an empty reply marks the start of a chat")
 	}
@@ -138,14 +140,14 @@ func TestOneFailedChatDoesNotDropTheOthers(t *testing.T) {
 	m := testModel(t)
 	ana, fam := "ana@s.whatsapp.net", "fam@g.us"
 	for _, c := range m.chats {
-		if _, err := m.wa.st.SaveMsgs(c.Msgs); err != nil {
+		if _, err := m.st.SaveMsgs(c.Msgs); err != nil {
 			t.Fatal(err)
 		}
 	}
-	m.openJID = fam // the chat that succeeds is open, so it writes a status the error must win over
+	m.openJID = fam           // the chat that succeeds is open, so it writes a status the error must win over
 	for i := 0; i < 20; i++ { // map order is random: repeat
 		m.histAsk[ana], m.histAsk[fam] = time.Now(), time.Now()
-		m.Update(historyMsg{got: map[string]int{ana: 0, fam: 5}, err: map[string]error{ana: errorString("disk full")}})
+		m.Update(whatsapp.HistoryMsg{Got: map[string]int{ana: 0, fam: 5}, Err: map[string]error{ana: errorString("disk full")}})
 		if strings.Contains(m.status, "loaded") {
 			t.Fatalf("the error was hidden: %q", m.status)
 		}

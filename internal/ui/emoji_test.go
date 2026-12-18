@@ -1,4 +1,4 @@
-package main
+package ui
 
 import (
 	"strings"
@@ -6,6 +6,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/ls30378/wa-tui/internal/text"
+	"github.com/ls30378/wa-tui/internal/whatsapp"
 )
 
 func typeText(m *model, s string) {
@@ -106,7 +108,7 @@ func TestEveryPickableEmojiHasOneWidth(t *testing.T) {
 	}
 	for _, e := range emojis() {
 		wc, gr, per := ansi.StringWidthWc(e.shown), ansi.StringWidth(e.shown), termWidth(e.shown)
-		if wc != gr || wc != per || clean(e.char) != e.shown {
+		if wc != gr || wc != per || text.Clean(e.char) != e.shown {
 			t.Fatalf(":%s: %q widths wc=%d grapheme=%d per-char=%d", e.name, e.shown, wc, gr, per)
 		}
 	}
@@ -149,7 +151,7 @@ func TestFailedSendWhilePickingKeepsTheText(t *testing.T) {
 	m := testModel(t)
 	press(m, "i")
 	typeText(m, "see :smil")
-	m.Update(sentMsg{chat: m.openJID, text: "failed text", err: errorString("timeout")})
+	m.Update(whatsapp.SentMsg{Chat: m.openJID, Text: "failed text", Err: errorString("timeout")})
 	key(m, tea.KeyEnter)
 	if !strings.HasPrefix(string(m.draft), "failed text see ") {
 		t.Fatalf("draft %q", string(m.draft))
@@ -217,7 +219,7 @@ func TestHelpShowsInTheNarrowListView(t *testing.T) {
 
 func TestFailedSendInNormalLeavesNoPicker(t *testing.T) {
 	m := testModel(t)
-	m.Update(sentMsg{chat: m.openJID, text: "see you :ok", err: errorString("timeout")})
+	m.Update(whatsapp.SentMsg{Chat: m.openJID, Text: "see you :ok", Err: errorString("timeout")})
 	press(m, "i")
 	if len(m.emoMatches) != 0 {
 		t.Fatal("no picker should be waiting to grab the retry Enter")

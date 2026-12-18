@@ -1,4 +1,4 @@
-package main
+package store
 
 import (
 	"fmt"
@@ -10,7 +10,7 @@ import (
 // Runs the real queries against SQLite: the loaders had a broken ORDER BY that only
 // showed up at runtime.
 func TestStoreLoadsChatsInOrder(t *testing.T) {
-	st, err := OpenStore(filepath.Join(t.TempDir(), "m.db"))
+	st, err := Open(filepath.Join(t.TempDir(), "m.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

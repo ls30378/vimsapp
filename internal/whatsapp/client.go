@@ -1,12 +1,14 @@
-package main
+package whatsapp
 
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ls30378/wa-tui/internal/store"
+	"github.com/ls30378/wa-tui/internal/text"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"go.mau.fi/whatsmeow"
@@ -18,47 +20,47 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Messages the WhatsApp side sends into the Bubble Tea program.
+// Messages the client sends into the Bubble Tea program.
 type (
-	qrMsg       string
-	pairCodeMsg string
-	loggedInMsg struct{}
-	statusMsg   string
-	connMsg     bool
-	reloadMsg   struct{}
-	newMsg      struct{ m Msg }
-	typingMsg   struct {
-		chat string
-		on   bool
+	QRMsg       string
+	PairCodeMsg string
+	LoggedInMsg struct{}
+	StatusMsg   string
+	ConnMsg     bool
+	ReloadMsg   struct{}
+	NewMsg      struct{ M store.Msg }
+	TypingMsg   struct {
+		Chat string
+		On   bool
 	}
-	membersMsg struct {
-		chat    string
-		members []string
+	MembersMsg struct {
+		Chat    string
+		Members []string
 	}
-	// historyMsg reports older messages the phone sent on request, per chat
-	historyMsg struct {
-		got   map[string]int   // messages the phone sent per chat (new or already cached)
-		empty map[string]bool  // chats the phone had nothing older for: their start
-		err   map[string]error // chats whose messages could not be saved: nothing concluded
+	// HistoryMsg reports older messages the phone sent on request, per chat
+	HistoryMsg struct {
+		Got   map[string]int   // messages the phone sent per chat (new or already cached)
+		Empty map[string]bool  // chats the phone had nothing older for: their start
+		Err   map[string]error // chats whose messages could not be saved: nothing concluded
 	}
-	// historyFailMsg reports that a request for older messages could not be sent
-	historyFailMsg struct {
-		chat string
-		err  error
+	// HistoryFailMsg reports that a request for older messages could not be sent
+	HistoryFailMsg struct {
+		Chat string
+		Err  error
 	}
-	sentMsg struct {
-		m    Msg
-		chat string
-		text string // what was typed, returned to the input line if sending fails
-		err  error
+	SentMsg struct {
+		M    store.Msg
+		Chat string
+		Text string // what was typed, returned to the input line if sending fails
+		Err  error
 	}
 )
 
-// WA wraps the whatsmeow client: it turns WhatsApp events into Msg values, keeps the
+// Client wraps the whatsmeow client: it turns WhatsApp events into store.Msg values, keeps the
 // local store current and forwards everything to the UI through send.
-type WA struct {
+type Client struct {
 	cli  *whatsmeow.Client
-	st   *Store
+	st   *store.Store
 	send func(tea.Msg)
 	log  waLog.Logger
 
@@ -66,13 +68,16 @@ type WA struct {
 	groups map[string]string // group JID -> subject
 }
 
-func NewWA(cli *whatsmeow.Client, st *Store, log waLog.Logger) *WA {
-	w := &WA{cli: cli, st: st, log: log, groups: map[string]string{}, send: func(tea.Msg) {}}
+// SetSender sets where events go: the Bubble Tea program's Send.
+func (w *Client) SetSender(send func(tea.Msg)) { w.send = send }
+
+func New(cli *whatsmeow.Client, st *store.Store, log waLog.Logger) *Client {
+	w := &Client{cli: cli, st: st, log: log, groups: map[string]string{}, send: func(tea.Msg) {}}
 	cli.AddEventHandler(w.handle)
 	return w
 }
 
-func (w *WA) handle(evt any) {
+func (w *Client) handle(evt any) {
 	ctx := context.Background()
 	switch e := evt.(type) {
 	case *events.Message:
@@ -81,7 +86,7 @@ func (w *WA) handle(evt any) {
 			return
 		}
 		w.ensureChat(ctx, m.Chat, e.Info.IsGroup)
-		added, err := w.st.SaveMsgs([]Msg{m})
+		added, err := w.st.SaveMsgs([]store.Msg{m})
 		if err != nil {
 			w.log.Errorf("save message: %v", err)
 		}
@@ -90,25 +95,25 @@ func (w *WA) handle(evt any) {
 				w.log.Errorf("unread count: %v", err)
 			}
 		}
-		w.send(newMsg{m})
+		w.send(NewMsg{m})
 	case *events.HistorySync:
 		w.importHistory(ctx, e)
 	case *events.ChatPresence:
 		chat := w.normalize(ctx, e.Chat).String()
-		w.send(typingMsg{chat: chat, on: e.State == types.ChatPresenceComposing})
+		w.send(TypingMsg{Chat: chat, On: e.State == types.ChatPresenceComposing})
 	case *events.Connected:
-		w.send(connMsg(true))
+		w.send(ConnMsg(true))
 		go w.loadGroups(ctx)
 	case *events.Disconnected:
-		w.send(connMsg(false))
+		w.send(ConnMsg(false))
 	case *events.LoggedOut:
-		w.send(statusMsg("logged out from the phone: delete the session and relink"))
+		w.send(StatusMsg("logged out from the phone: delete the session and relink"))
 	case *events.PairSuccess:
-		w.send(loggedInMsg{})
+		w.send(LoggedInMsg{})
 	}
 }
 
-func (w *WA) loadGroups(ctx context.Context) {
+func (w *Client) loadGroups(ctx context.Context) {
 	groups, err := w.cli.GetJoinedGroups(ctx)
 	if err != nil {
 		w.log.Warnf("joined groups: %v", err)
@@ -116,18 +121,18 @@ func (w *WA) loadGroups(ctx context.Context) {
 	}
 	w.mu.Lock()
 	for _, g := range groups {
-		w.groups[g.JID.String()] = cleanLine(g.Name)
+		w.groups[g.JID.String()] = text.CleanLine(g.Name)
 	}
 	w.mu.Unlock()
 	for _, g := range groups {
-		_ = w.st.SetChat(g.JID.String(), cleanLine(g.Name), true)
+		_ = w.st.SetChat(g.JID.String(), text.CleanLine(g.Name), true)
 	}
-	w.send(reloadMsg{})
+	w.send(ReloadMsg{})
 }
 
 // normalize maps hidden-user (LID) JIDs to phone-number JIDs when the mapping is known,
 // so one person does not show up as two chats.
-func (w *WA) normalize(ctx context.Context, jid types.JID) types.JID {
+func (w *Client) normalize(ctx context.Context, jid types.JID) types.JID {
 	jid = jid.ToNonAD()
 	if jid.Server == types.HiddenUserServer {
 		if pn, err := w.cli.Store.LIDs.GetPNForLID(ctx, jid); err == nil && !pn.IsEmpty() {
@@ -141,19 +146,19 @@ func skipChat(jid types.JID) bool {
 	return jid.Server == types.BroadcastServer || jid.Server == types.NewsletterServer || jid.IsEmpty()
 }
 
-func (w *WA) convert(ctx context.Context, e *events.Message) (Msg, bool) {
+func (w *Client) convert(ctx context.Context, e *events.Message) (store.Msg, bool) {
 	if skipChat(e.Info.Chat) {
-		return Msg{}, false
+		return store.Msg{}, false
 	}
-	text := clean(textOf(e.Message))
-	if text == "" {
-		return Msg{}, false
+	body := text.Clean(textOf(e.Message))
+	if body == "" {
+		return store.Msg{}, false
 	}
 	chat := w.normalize(ctx, e.Info.Chat)
 	sender := w.normalize(ctx, e.Info.Sender)
 	name := "you"
 	if !e.Info.IsFromMe {
-		name = cleanLine(e.Info.PushName)
+		name = text.CleanLine(e.Info.PushName)
 		if n := w.contactName(ctx, sender); n != "" {
 			name = n
 		}
@@ -161,8 +166,8 @@ func (w *WA) convert(ctx context.Context, e *events.Message) (Msg, bool) {
 			name = "+" + sender.User
 		}
 	}
-	return Msg{Chat: chat.String(), ID: e.Info.ID, Sender: sender.String(), SenderName: firstWord(name, e.Info.IsGroup),
-		FromMe: e.Info.IsFromMe, TS: e.Info.Timestamp, Text: text}, true
+	return store.Msg{Chat: chat.String(), ID: e.Info.ID, Sender: sender.String(), SenderName: firstWord(name, e.Info.IsGroup),
+		FromMe: e.Info.IsFromMe, TS: e.Info.Timestamp, Text: body}, true
 }
 
 // firstWord keeps group logs readable: "Ana Kelmendi" becomes "Ana" in a group.
@@ -211,26 +216,26 @@ func textOf(m *waE2E.Message) string {
 	return "" // reactions, edits, receipts and other protocol messages are not shown yet
 }
 
-func (w *WA) contactName(ctx context.Context, jid types.JID) string {
+func (w *Client) contactName(ctx context.Context, jid types.JID) string {
 	c, err := w.cli.Store.Contacts.GetContact(ctx, jid)
 	if err != nil || !c.Found {
 		return ""
 	}
 	for _, n := range []string{c.FullName, c.FirstName, c.PushName, c.BusinessName} {
 		if n != "" {
-			return cleanLine(n)
+			return text.CleanLine(n)
 		}
 	}
 	return ""
 }
 
 // ensureChat stores a name for a chat the first time it is seen.
-func (w *WA) ensureChat(ctx context.Context, jid string, group bool) {
+func (w *Client) ensureChat(ctx context.Context, jid string, group bool) {
 	_ = w.st.SetChat(jid, w.ChatName(ctx, jid), group)
 }
 
 // ChatName resolves a display name: group subject, saved contact, push name, then the number.
-func (w *WA) ChatName(ctx context.Context, jidStr string) string {
+func (w *Client) ChatName(ctx context.Context, jidStr string) string {
 	jid, err := types.ParseJID(jidStr)
 	if err != nil {
 		return jidStr
@@ -250,20 +255,20 @@ func (w *WA) ChatName(ctx context.Context, jidStr string) string {
 	return ""
 }
 
-func (w *WA) importHistory(ctx context.Context, e *events.HistorySync) {
+func (w *Client) importHistory(ctx context.Context, e *events.HistorySync) {
 	onDemand := e.Data.GetSyncType() == waHistorySync.HistorySync_ON_DEMAND
 	total := 0
-	reply := historyMsg{got: map[string]int{}, empty: map[string]bool{}, err: map[string]error{}}
+	reply := HistoryMsg{Got: map[string]int{}, Empty: map[string]bool{}, Err: map[string]error{}}
 	for _, conv := range e.Data.GetConversations() {
-		var batch []Msg
+		var batch []store.Msg
 		raw, err := types.ParseJID(conv.GetID())
 		if err != nil || skipChat(raw) {
 			continue
 		}
 		chat := w.normalize(ctx, raw)
-		name := cleanLine(conv.GetName())
+		name := text.CleanLine(conv.GetName())
 		if name == "" {
-			name = cleanLine(conv.GetDisplayName())
+			name = text.CleanLine(conv.GetDisplayName())
 		}
 		if name == "" {
 			name = w.ChatName(ctx, chat.String())
@@ -287,11 +292,11 @@ func (w *WA) importHistory(ctx context.Context, e *events.HistorySync) {
 		}
 		if _, err := w.st.SaveMsgs(batch); err != nil {
 			w.log.Errorf("save history: %v", err)
-			reply.err[chat.String()] = err
+			reply.Err[chat.String()] = err
 		}
-		reply.got[chat.String()] += len(batch)
+		reply.Got[chat.String()] += len(batch)
 		if len(conv.GetMessages()) == 0 {
-			reply.empty[chat.String()] = true
+			reply.Empty[chat.String()] = true
 		}
 		total += len(batch)
 	}
@@ -299,8 +304,8 @@ func (w *WA) importHistory(ctx context.Context, e *events.HistorySync) {
 		w.send(reply)
 		return
 	}
-	w.send(statusMsg(fmt.Sprintf("history sync: %d messages", total)))
-	w.send(reloadMsg{})
+	w.send(StatusMsg(fmt.Sprintf("history sync: %d messages", total)))
+	w.send(ReloadMsg{})
 }
 
 // historyBatch is how many older messages one request asks the phone for (whatsmeow's advice).
@@ -308,11 +313,11 @@ const historyBatch = 50
 
 // RequestHistory asks the phone for the messages before oldest in a chat. The phone must be
 // online; its answer arrives later as an on-demand history sync (importHistory).
-func (w *WA) RequestHistory(chat string, oldest Msg) tea.Cmd {
+func (w *Client) RequestHistory(chat string, oldest store.Msg) tea.Cmd {
 	return func() tea.Msg {
 		jid, err := types.ParseJID(chat)
 		if err != nil {
-			return statusMsg("older messages: " + err.Error())
+			return StatusMsg("older messages: " + err.Error())
 		}
 		info := &types.MessageInfo{
 			MessageSource: types.MessageSource{Chat: jid, IsFromMe: oldest.FromMe},
@@ -322,14 +327,14 @@ func (w *WA) RequestHistory(chat string, oldest Msg) tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if _, err := w.cli.SendPeerMessage(ctx, w.cli.BuildHistorySyncRequest(info, historyBatch)); err != nil {
-			return historyFailMsg{chat: chat, err: err}
+			return HistoryFailMsg{Chat: chat, Err: err}
 		}
 		return nil
 	}
 }
 
 // LoadChats reads chats from the store and fills in names it can resolve now.
-func (w *WA) LoadChats() ([]*Chat, error) {
+func (w *Client) LoadChats() ([]*store.Chat, error) {
 	chats, err := w.st.LoadChats(400)
 	if err != nil {
 		return nil, err
@@ -351,29 +356,29 @@ func (w *WA) LoadChats() ([]*Chat, error) {
 	return chats, nil
 }
 
-func (w *WA) Send(chat, text string) tea.Cmd {
+func (w *Client) Send(chat, typed string) tea.Cmd {
 	return func() tea.Msg {
 		jid, err := types.ParseJID(chat)
 		if err != nil {
-			return sentMsg{chat: chat, text: text, err: err}
+			return SentMsg{Chat: chat, Text: typed, Err: err}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		resp, err := w.cli.SendMessage(ctx, jid, &waE2E.Message{Conversation: proto.String(text)})
+		resp, err := w.cli.SendMessage(ctx, jid, &waE2E.Message{Conversation: proto.String(typed)})
 		if err != nil {
-			return sentMsg{chat: chat, text: text, err: err}
+			return SentMsg{Chat: chat, Text: typed, Err: err}
 		}
-		m := Msg{Chat: chat, ID: resp.ID, Sender: w.cli.Store.GetJID().ToNonAD().String(), SenderName: "you", FromMe: true, TS: resp.Timestamp, Text: clean(text)}
-		if _, err := w.st.SaveMsgs([]Msg{m}); err != nil {
+		m := store.Msg{Chat: chat, ID: resp.ID, Sender: w.cli.Store.GetJID().ToNonAD().String(), SenderName: "you", FromMe: true, TS: resp.Timestamp, Text: text.Clean(typed)}
+		if _, err := w.st.SaveMsgs([]store.Msg{m}); err != nil {
 			w.log.Errorf("save sent message: %v", err)
 		}
-		return sentMsg{m: m}
+		return SentMsg{M: m}
 	}
 }
 
 // MarkRead sends read receipts for the given incoming messages. The caller resets the
 // stored unread count itself, on the UI goroutine, so a reload can't bring it back.
-func (w *WA) MarkRead(chat string, msgs []Msg) tea.Cmd {
+func (w *Client) MarkRead(chat string, msgs []store.Msg) tea.Cmd {
 	return func() tea.Msg {
 		chatJID, err := types.ParseJID(chat)
 		if err != nil || len(msgs) == 0 {
@@ -398,7 +403,7 @@ func (w *WA) MarkRead(chat string, msgs []Msg) tea.Cmd {
 	}
 }
 
-func (w *WA) Members(chat string) tea.Cmd {
+func (w *Client) Members(chat string) tea.Cmd {
 	return func() tea.Msg {
 		jid, err := types.ParseJID(chat)
 		if err != nil || jid.Server != types.GroupServer {
@@ -408,7 +413,7 @@ func (w *WA) Members(chat string) tea.Cmd {
 		defer cancel()
 		info, err := w.cli.GetGroupInfo(ctx, jid)
 		if err != nil {
-			return statusMsg("members: " + err.Error())
+			return StatusMsg("members: " + err.Error())
 		}
 		var names []string
 		for _, p := range info.Participants {
@@ -422,34 +427,6 @@ func (w *WA) Members(chat string) tea.Cmd {
 			}
 			names = append(names, n)
 		}
-		return membersMsg{chat: chat, members: names}
+		return MembersMsg{Chat: chat, Members: names}
 	}
-}
-
-// fileLogger writes whatsmeow's logs to a file; stdout belongs to the TUI.
-type fileLogger struct {
-	f      *os.File
-	module string
-	mu     *sync.Mutex
-}
-
-func newFileLogger(path string) (waLog.Logger, error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	return &fileLogger{f: f, module: "wa", mu: &sync.Mutex{}}, nil
-}
-
-func (l *fileLogger) out(level, msg string, args ...any) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	fmt.Fprintf(l.f, "%s [%s %s] %s\n", time.Now().Format("15:04:05.000"), l.module, level, fmt.Sprintf(msg, args...))
-}
-func (l *fileLogger) Warnf(msg string, args ...any)  { l.out("WARN", msg, args...) }
-func (l *fileLogger) Errorf(msg string, args ...any) { l.out("ERROR", msg, args...) }
-func (l *fileLogger) Infof(msg string, args ...any)  { l.out("INFO", msg, args...) }
-func (l *fileLogger) Debugf(string, ...any)          {}
-func (l *fileLogger) Sub(module string) waLog.Logger {
-	return &fileLogger{f: l.f, module: l.module + "/" + module, mu: l.mu}
 }

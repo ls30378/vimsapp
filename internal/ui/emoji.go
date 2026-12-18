@@ -1,4 +1,4 @@
-package main
+package ui
 
 import (
 	"sort"
@@ -8,10 +8,11 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/kyokomi/emoji/v2"
+	"github.com/ls30378/wa-tui/internal/text"
 )
 
 // emojiEntry is one pickable emoji: its shortcode name, the text that is sent, and the
-// text that is shown (clean(char), which drops the invisible emoji-style selector).
+// text that is shown (text.Clean(char), which drops the invisible emoji-style selector).
 type emojiEntry struct {
 	name  string
 	char  string
@@ -33,7 +34,7 @@ func emojis() []emojiEntry {
 	emojiOnce.Do(func() {
 		emojiByName = map[string]emojiEntry{}
 		for code, ch := range emoji.CodeMap() {
-			shown := clean(ch)
+			shown := text.Clean(ch)
 			// only the emoji-style selector may be dropped; a version that loses a skin
 			// tone or a joined part would look like a duplicate of the plain one
 			if shown != strings.ReplaceAll(ch, "\ufe0f", "") {

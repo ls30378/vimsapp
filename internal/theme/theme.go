@@ -1,4 +1,4 @@
-package main
+package theme
 
 import (
 	"encoding/json"
@@ -35,7 +35,7 @@ func modes(normal, insert, command, search, theme string) map[string]string {
 	return map[string]string{"NORMAL": normal, "INSERT": insert, "COMMAND": command, "SEARCH": search, "THEME": theme}
 }
 
-var builtinThemes = map[string]Theme{
+var Builtin = map[string]Theme{
 	"whatsapp":   {Label: "WhatsApp dark", Bg: "#0b141a", Panel: "#111b21", Bar: "#202c33", Fg: "#e9edef", Dim: "#8696a0", Faint: "#3b4a54", Border: "#2a3942", Active: "#25d366", SelBg: "#2a3942", OpenBg: "#16222a", Me: "#25d366", Unread: "#25d366", Warn: "#ffd279", Search: "#53bdeb", Modes: modes("#53bdeb", "#25d366", "#ffd279", "#a5b2f7", "#ff8a8c"), ModeFg: "#0b141a", Nicks: []string{"#53bdeb", "#ff8a8c", "#ffd279", "#a5b2f7", "#e26ab6", "#7ddfc3"}},
 	"tokyonight": {Label: "Tokyo Night", Bg: "#1a1b26", Panel: "#16161e", Bar: "#24283b", Fg: "#c0caf5", Dim: "#8b93c4", Faint: "#565f89", Border: "#3b4261", Active: "#7aa2f7", SelBg: "#283457", OpenBg: "#1f2335", Me: "#9ece6a", Unread: "#9ece6a", Warn: "#e0af68", Search: "#bb9af7", Modes: modes("#7aa2f7", "#9ece6a", "#e0af68", "#bb9af7", "#f7768e"), ModeFg: "#1a1b26", Nicks: []string{"#7dcfff", "#ff9e64", "#bb9af7", "#e0af68", "#f7768e", "#73daca"}},
 	"gruvbox":    {Label: "Gruvbox", Bg: "#282828", Panel: "#1d2021", Bar: "#3c3836", Fg: "#ebdbb2", Dim: "#a89984", Faint: "#665c54", Border: "#504945", Active: "#fabd2f", SelBg: "#504945", OpenBg: "#32302f", Me: "#b8bb26", Unread: "#fe8019", Warn: "#fabd2f", Search: "#d3869b", Modes: modes("#83a598", "#b8bb26", "#fabd2f", "#d3869b", "#fe8019"), ModeFg: "#1d2021", Nicks: []string{"#83a598", "#fe8019", "#d3869b", "#8ec07c", "#fabd2f", "#fb4934"}},
@@ -45,8 +45,8 @@ var builtinThemes = map[string]Theme{
 	"latte":      {Label: "Latte (light)", Bg: "#eff1f5", Panel: "#e6e9ef", Bar: "#dce0e8", Fg: "#4c4f69", Dim: "#5c5f77", Faint: "#9ca0b0", Border: "#bcc0cc", Active: "#7029d6", SelBg: "#ccd0da", OpenBg: "#e6e9ef", Me: "#2f7d1f", Unread: "#c2410c", Warn: "#a35a00", Search: "#b4237a", Modes: modes("#1e66f5", "#2f7d1f", "#a35a00", "#b4237a", "#7029d6"), ModeFg: "#ffffff", Nicks: []string{"#1e66f5", "#c2410c", "#b4237a", "#0e7490", "#7029d6", "#a35a00"}},
 }
 
-// builtinOrder is the order T and the picker cycle through; custom themes follow, sorted.
-var builtinOrder = []string{"whatsapp", "tokyonight", "gruvbox", "nord", "rosepine", "catppuccin", "latte"}
+// Order is the order T and the picker cycle through; custom themes follow, sorted.
+var Order = []string{"whatsapp", "tokyonight", "gruvbox", "nord", "rosepine", "catppuccin", "latte"}
 
 // Config lives at ~/.config/wa-tui/config.json and is rewritten when the theme or panels change.
 type Config struct {
@@ -55,10 +55,10 @@ type Config struct {
 	ShowInfo bool                       `json:"show_info"`
 	Themes   map[string]json.RawMessage `json:"themes,omitempty"`
 
-	path string
+	Path string `json:"-"` // where the config is read from and saved to
 }
 
-func configPath() string {
+func ConfigPath() string {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		dir = filepath.Join(os.Getenv("HOME"), ".config")
@@ -67,8 +67,8 @@ func configPath() string {
 }
 
 func LoadConfig() (*Config, error) {
-	c := &Config{Theme: "whatsapp", ShowList: true, ShowInfo: true, path: configPath()}
-	b, err := os.ReadFile(c.path)
+	c := &Config{Theme: "whatsapp", ShowList: true, ShowInfo: true, Path: ConfigPath()}
+	b, err := os.ReadFile(c.Path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return c, c.Save()
 	}
@@ -82,7 +82,7 @@ func LoadConfig() (*Config, error) {
 }
 
 func (c *Config) Save() error {
-	if err := os.MkdirAll(filepath.Dir(c.path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(c.Path), 0o755); err != nil {
 		return err
 	}
 	b, err := json.MarshalIndent(c, "", "  ")
@@ -90,30 +90,30 @@ func (c *Config) Save() error {
 		return err
 	}
 	// write then rename, so a crash mid-write can't leave a config that stops startup
-	tmp := c.path + ".tmp"
+	tmp := c.Path + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, c.path)
+	return os.Rename(tmp, c.Path)
 }
 
 // Themes returns built-in themes plus the user's own. A custom theme starts as a copy of
 // its "base" (default whatsapp), so it only needs the colours it changes.
 func (c *Config) LoadThemes() (map[string]Theme, []string, error) {
 	out := map[string]Theme{}
-	for k, v := range builtinThemes {
+	for k, v := range Builtin {
 		out[k] = v
 	}
-	order := append([]string{}, builtinOrder...)
+	order := append([]string{}, Order...)
 	var custom []string
 	for id, raw := range c.Themes {
 		var head struct {
 			Base string `json:"base"`
 		}
 		_ = json.Unmarshal(raw, &head)
-		base, ok := builtinThemes[head.Base]
+		base, ok := Builtin[head.Base]
 		if !ok {
-			base = builtinThemes["whatsapp"]
+			base = Builtin["whatsapp"]
 		}
 		t := base
 		t.Modes = map[string]string{}
@@ -132,7 +132,7 @@ func (c *Config) LoadThemes() (map[string]Theme, []string, error) {
 				t.Modes[k] = v
 			}
 		}
-		if _, exists := builtinThemes[id]; !exists {
+		if _, exists := Builtin[id]; !exists {
 			custom = append(custom, id)
 		}
 		out[id] = t

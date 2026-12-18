@@ -9,8 +9,12 @@ import (
 	"path/filepath"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ls30378/wa-tui/internal/store"
+	"github.com/ls30378/wa-tui/internal/theme"
+	"github.com/ls30378/wa-tui/internal/ui"
+	"github.com/ls30378/wa-tui/internal/whatsapp"
 	"go.mau.fi/whatsmeow"
-	"go.mau.fi/whatsmeow/store"
+	wastore "go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 )
 
@@ -38,17 +42,17 @@ func run() error {
 	if err := os.Chmod(*dataDir, 0o700); err != nil {
 		return err
 	}
-	logger, err := newFileLogger(filepath.Join(*dataDir, "wa-tui.log"))
+	logger, err := whatsapp.NewFileLogger(filepath.Join(*dataDir, "wa-tui.log"))
 	if err != nil {
 		return err
 	}
-	cfg, err := LoadConfig()
+	cfg, err := theme.LoadConfig()
 	if err != nil {
-		return fmt.Errorf("config %s: %w", configPath(), err)
+		return fmt.Errorf("config %s: %w", theme.ConfigPath(), err)
 	}
 	themes, order, err := cfg.LoadThemes()
 	if err != nil {
-		return fmt.Errorf("themes in %s: %w", configPath(), err)
+		return fmt.Errorf("themes in %s: %w", theme.ConfigPath(), err)
 	}
 
 	ctx := context.Background()
@@ -61,24 +65,24 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	store.SetOSInfo("wa-tui", [3]uint32{0, 1, 0}) // the name shown under Linked devices on the phone
+	wastore.SetOSInfo("wa-tui", [3]uint32{0, 1, 0}) // the name shown under Linked devices on the phone
 	cli := whatsmeow.NewClient(device, logger.Sub("client"))
 
-	st, err := OpenStore(filepath.Join(*dataDir, "messages.db"))
+	st, err := store.Open(filepath.Join(*dataDir, "messages.db"))
 	if err != nil {
 		return fmt.Errorf("message store: %w", err)
 	}
 	defer st.Close()
 
-	setupSignalLog(logger.Sub("signal"))
+	whatsapp.SetupSignalLog(logger.Sub("signal"))
 
-	wa := NewWA(cli, st, logger)
-	m := newModel(wa, cfg, themes, order, cli.Store.ID == nil)
-	p := tea.NewProgram(m, tea.WithAltScreen())
-	wa.send = p.Send
+	wa := whatsapp.New(cli, st, logger)
+	linking := cli.Store.ID == nil && !*offline
+	p := tea.NewProgram(ui.New(wa, st, cfg, themes, order, linking), tea.WithAltScreen())
+	wa.SetSender(p.Send)
 
 	if *offline {
-		m.login = false
+		// browse the cache only
 	} else if cli.Store.ID == nil {
 		qr, err := cli.GetQRChannel(ctx)
 		if err != nil {
@@ -92,22 +96,22 @@ func run() error {
 			for item := range qr {
 				switch item.Event {
 				case "code":
-					p.Send(qrMsg(item.Code))
+					p.Send(whatsapp.QRMsg(item.Code))
 					if *pairPhone != "" && !asked {
 						asked = true
 						code, err := cli.PairPhone(ctx, *pairPhone, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
 						if err != nil {
-							p.Send(statusMsg("pair code: " + err.Error()))
+							p.Send(whatsapp.StatusMsg("pair code: " + err.Error()))
 						} else {
-							p.Send(pairCodeMsg(code))
+							p.Send(whatsapp.PairCodeMsg(code))
 						}
 					}
 				case "success":
-					p.Send(loggedInMsg{})
+					p.Send(whatsapp.LoggedInMsg{})
 				case "error":
-					p.Send(statusMsg("pairing failed: " + item.Error.Error()))
+					p.Send(whatsapp.StatusMsg("pairing failed: " + item.Error.Error()))
 				default:
-					p.Send(statusMsg("login: " + item.Event))
+					p.Send(whatsapp.StatusMsg("login: " + item.Event))
 				}
 			}
 		}()

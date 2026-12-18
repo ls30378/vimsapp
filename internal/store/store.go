@@ -1,8 +1,13 @@
-package main
+// Package store is the local SQLite cache of messages and chats. whatsmeow keeps no
+// message history, so without it the TUI would start empty on every launch.
+package store
 
 import (
 	"database/sql"
+	"errors"
 	"time"
+
+	"github.com/ls30378/wa-tui/internal/text"
 
 	_ "modernc.org/sqlite"
 )
@@ -45,7 +50,7 @@ CREATE TABLE IF NOT EXISTS chats (
 	is_group INTEGER NOT NULL DEFAULT 0
 );`
 
-func OpenStore(path string) (*Store, error) {
+func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
 	if err != nil {
 		return nil, err
@@ -102,6 +107,16 @@ func (s *Store) AddUnread(jid string) error {
 	return err
 }
 
+// Unread returns a chat's stored unread count (0 for a chat it doesn't know).
+func (s *Store) Unread(jid string) (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT unread FROM chats WHERE jid = ?`, jid).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return n, err
+}
+
 // LoadChatMsgs returns a chat's last limit messages, oldest first.
 func (s *Store) LoadChatMsgs(chat string, limit int) ([]Msg, error) {
 	rows, err := s.db.Query(`SELECT id, sender, sender_name, from_me, ts, text FROM (
@@ -119,8 +134,8 @@ func (s *Store) LoadChatMsgs(chat string, limit int) ([]Msg, error) {
 		if err := rows.Scan(&m.ID, &sender, &senderName, &m.FromMe, &ts, &m.Text); err != nil {
 			return nil, err
 		}
-		m.Sender, m.SenderName, m.TS = sender.String, cleanLine(senderName.String), time.Unix(ts, 0)
-		m.Text = clean(m.Text)
+		m.Sender, m.SenderName, m.TS = sender.String, text.CleanLine(senderName.String), time.Unix(ts, 0)
+		m.Text = text.Clean(m.Text)
 		out = append(out, m)
 	}
 	return out, rows.Err()
@@ -143,8 +158,8 @@ func (s *Store) LoadChats(perChat int) ([]*Chat, error) {
 		if err := rows.Scan(&m.Chat, &m.ID, &sender, &senderName, &m.FromMe, &ts, &m.Text); err != nil {
 			return nil, err
 		}
-		m.Sender, m.SenderName, m.TS = sender.String, cleanLine(senderName.String), time.Unix(ts, 0)
-		m.Text = clean(m.Text)
+		m.Sender, m.SenderName, m.TS = sender.String, text.CleanLine(senderName.String), time.Unix(ts, 0)
+		m.Text = text.Clean(m.Text)
 		c := chats[m.Chat]
 		if c == nil {
 			c = &Chat{JID: m.Chat}
@@ -169,7 +184,7 @@ func (s *Store) LoadChats(perChat int) ([]*Chat, error) {
 			return nil, err
 		}
 		if c := chats[jid]; c != nil {
-			c.Name, c.Unread, c.Group = cleanLine(name), unread, group
+			c.Name, c.Unread, c.Group = text.CleanLine(name), unread, group
 		}
 	}
 	out := make([]*Chat, 0, len(chats))

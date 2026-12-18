@@ -1,4 +1,6 @@
-package main
+// Package ui is the terminal interface: a Bubble Tea model with vim-style modes, an
+// IRC-style three-column layout, themes and an emoji picker.
+package ui
 
 import (
 	"bytes"
@@ -9,8 +11,23 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ls30378/wa-tui/internal/store"
+	"github.com/ls30378/wa-tui/internal/text"
+	"github.com/ls30378/wa-tui/internal/theme"
+	"github.com/ls30378/wa-tui/internal/whatsapp"
 	"github.com/mdp/qrterminal/v3"
 )
+
+// Backend is what the UI needs from WhatsApp. Commands it returns run outside the UI
+// goroutine and report back with the message types of package whatsapp.
+type Backend interface {
+	LoadChats() ([]*store.Chat, error)
+	ChatName(ctx context.Context, jid string) string
+	Send(chat, typed string) tea.Cmd
+	MarkRead(chat string, msgs []store.Msg) tea.Cmd
+	Members(chat string) tea.Cmd
+	RequestHistory(chat string, oldest store.Msg) tea.Cmd
+}
 
 const (
 	listW     = 26
@@ -33,9 +50,10 @@ type tickMsg time.Time
 func tick() tea.Cmd { return tea.Tick(15*time.Second, func(t time.Time) tea.Msg { return tickMsg(t) }) }
 
 type model struct {
-	wa       *WA
-	cfg      *Config
-	themes   map[string]Theme
+	wa       Backend
+	st       *store.Store // the UI reads chats from and resets unread counts in the cache
+	cfg      *theme.Config
+	themes   map[string]theme.Theme
 	themeIDs []string
 
 	w, h      int
@@ -44,7 +62,7 @@ type model struct {
 	pairCode  string
 	connected bool
 
-	chats   []*Chat
+	chats   []*store.Chat
 	selJID  string
 	openJID string
 	focusOn string // "list" or "chat"
@@ -75,11 +93,16 @@ type model struct {
 	histDone map[string]bool      // chats whose start has been reached
 }
 
-func newModel(wa *WA, cfg *Config, themes map[string]Theme, order []string, login bool) *model {
+// New returns the program's model. login shows the QR screen until the phone links.
+func New(wa Backend, st *store.Store, cfg *theme.Config, themes map[string]theme.Theme, order []string, login bool) tea.Model {
+	return newModel(wa, st, cfg, themes, order, login)
+}
+
+func newModel(wa Backend, st *store.Store, cfg *theme.Config, themes map[string]theme.Theme, order []string, login bool) *model {
 	if _, ok := themes[cfg.Theme]; !ok {
 		cfg.Theme = "whatsapp"
 	}
-	m := &model{wa: wa, cfg: cfg, themes: themes, themeIDs: order, login: login, focusOn: "list", mode: "NORMAL",
+	m := &model{wa: wa, st: st, cfg: cfg, themes: themes, themeIDs: order, login: login, focusOn: "list", mode: "NORMAL",
 		typing: map[string]time.Time{}, unsent: map[string]string{}, emoClosed: -1, limits: map[string]int{}, histAsk: map[string]time.Time{}, histDone: map[string]bool{}, status: "? for keys"}
 	if login {
 		m.status = "not linked yet"
@@ -88,16 +111,16 @@ func newModel(wa *WA, cfg *Config, themes map[string]Theme, order []string, logi
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(func() tea.Msg { return reloadMsg{} }, tick())
+	return tea.Batch(func() tea.Msg { return whatsapp.ReloadMsg{} }, tick())
 }
 
-func (m *model) th() Theme { return m.themes[m.cfg.Theme] }
+func (m *model) th() theme.Theme { return m.themes[m.cfg.Theme] }
 
 // ---------- chat bookkeeping ----------
 
-func (m *model) visible() []*Chat {
+func (m *model) visible() []*store.Chat {
 	f := strings.ToLower(m.filter)
-	var out []*Chat
+	var out []*store.Chat
 	for _, c := range m.chats {
 		if f == "" || strings.Contains(strings.ToLower(c.Name), f) {
 			out = append(out, c)
@@ -106,7 +129,7 @@ func (m *model) visible() []*Chat {
 	return out
 }
 
-func (m *model) chat(jid string) *Chat {
+func (m *model) chat(jid string) *store.Chat {
 	for _, c := range m.chats {
 		if c.JID == jid {
 			return c
@@ -128,7 +151,7 @@ func (m *model) sortChats() {
 	sort.SliceStable(m.chats, func(i, j int) bool { return m.chats[i].Last.After(m.chats[j].Last) })
 }
 
-func (m *model) selIndex(list []*Chat) int {
+func (m *model) selIndex(list []*store.Chat) int {
 	for i, c := range list {
 		if c.JID == m.selJID {
 			return i
@@ -147,9 +170,9 @@ func (m *model) moveSel(d int) {
 	m.selJID = list[i].JID
 }
 
-func (m *model) clearUnread(c *Chat) {
+func (m *model) clearUnread(c *store.Chat) {
 	c.Unread = 0
-	if err := m.wa.st.SetUnread(c.JID, 0); err != nil {
+	if err := m.st.SetUnread(c.JID, 0); err != nil {
 		m.status = "unread count: " + err.Error()
 	}
 }
@@ -179,7 +202,7 @@ func (m *model) loadOlder() tea.Cmd {
 // applyHistory shows older messages the phone sent: each chat's window grows by what came.
 // Only a reply with no messages at all marks the start of a chat; a failed save or a batch
 // the cache already had says nothing about that.
-func (m *model) applyHistory(reply historyMsg) tea.Cmd {
+func (m *model) applyHistory(reply whatsapp.HistoryMsg) tea.Cmd {
 	unknown := false
 	failed := ""
 	defer func() { // an error must not be hidden by another chat's success message
@@ -187,10 +210,10 @@ func (m *model) applyHistory(reply historyMsg) tea.Cmd {
 			m.status = failed
 		}
 	}()
-	for chat, n := range reply.got {
-		if err := reply.err[chat]; err != nil { // only this chat failed; the others still count
+	for chat, n := range reply.Got {
+		if err := reply.Err[chat]; err != nil { // only this chat failed; the others still count
 			delete(m.histAsk, chat)
-			failed = "older messages: could not save: " + cleanLine(err.Error())
+			failed = "older messages: could not save: " + text.CleanLine(err.Error())
 			continue
 		}
 		_, asked := m.histAsk[chat]
@@ -202,18 +225,18 @@ func (m *model) applyHistory(reply historyMsg) tea.Cmd {
 		}
 		limit := max(m.limits[chat], len(c.Msgs)) + n
 		m.limits[chat] = limit
-		msgs, err := m.wa.st.LoadChatMsgs(chat, limit)
+		msgs, err := m.st.LoadChatMsgs(chat, limit)
 		if err != nil {
-			failed = "older messages: " + cleanLine(err.Error())
+			failed = "older messages: " + text.CleanLine(err.Error())
 			continue
 		}
 		c.Msgs = msgs
-		if asked && reply.empty[chat] {
+		if asked && reply.Empty[chat] {
 			m.histDone[chat] = true
 		}
 		if asked && chat == m.openJID {
 			switch {
-			case reply.empty[chat]:
+			case reply.Empty[chat]:
 				m.status = "no older messages: this is the start of the chat"
 			case n == 0:
 				m.status = "the phone sent nothing readable this time · k to try again"
@@ -223,7 +246,7 @@ func (m *model) applyHistory(reply historyMsg) tea.Cmd {
 		}
 	}
 	if unknown {
-		return func() tea.Msg { return reloadMsg{} }
+		return func() tea.Msg { return whatsapp.ReloadMsg{} }
 	}
 	return nil
 }
@@ -268,7 +291,7 @@ func (m *model) openChat(jid string) tea.Cmd {
 	m.openJID, m.selJID, m.focusOn, m.scroll, m.help = jid, jid, "chat", 0, false
 	var cmds []tea.Cmd
 	if c.Unread > 0 {
-		var unread []Msg
+		var unread []store.Msg
 		for i := len(c.Msgs) - 1; i >= 0 && len(unread) < c.Unread; i-- {
 			if !c.Msgs[i].FromMe {
 				unread = append(unread, c.Msgs[i])
@@ -329,25 +352,25 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, tick()
-	case historyMsg:
+	case whatsapp.HistoryMsg:
 		return m, m.applyHistory(msg)
-	case historyFailMsg:
-		delete(m.histAsk, msg.chat) // nothing is pending, so a retry may go out at once
-		m.status = "older messages: " + cleanLine(msg.err.Error())
-	case qrMsg:
+	case whatsapp.HistoryFailMsg:
+		delete(m.histAsk, msg.Chat) // nothing is pending, so a retry may go out at once
+		m.status = "older messages: " + text.CleanLine(msg.Err.Error())
+	case whatsapp.QRMsg:
 		var b bytes.Buffer
 		qrterminal.GenerateHalfBlock(string(msg), qrterminal.L, &b)
 		m.qr = b.String()
-	case pairCodeMsg:
+	case whatsapp.PairCodeMsg:
 		m.pairCode = string(msg)
-	case loggedInMsg:
+	case whatsapp.LoggedInMsg:
 		m.login = false
 		m.status = "linked · waiting for history sync from the phone"
-	case connMsg:
+	case whatsapp.ConnMsg:
 		m.connected = bool(msg)
-	case statusMsg:
+	case whatsapp.StatusMsg:
 		m.status = string(msg)
-	case reloadMsg:
+	case whatsapp.ReloadMsg:
 		chats, err := m.wa.LoadChats()
 		if err != nil {
 			m.status = "load chats: " + err.Error()
@@ -361,9 +384,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.chats = chats
 		for _, c := range m.chats { // keep the extra history loaded for a chat
 			if limit := m.limits[c.JID]; limit > len(c.Msgs) {
-				msgs, err := m.wa.st.LoadChatMsgs(c.JID, limit)
+				msgs, err := m.st.LoadChatMsgs(c.JID, limit)
 				if err != nil {
-					m.status = "load chats: " + cleanLine(err.Error())
+					m.status = "load chats: " + text.CleanLine(err.Error())
 					continue
 				}
 				c.Msgs = msgs
@@ -377,17 +400,17 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.selJID == "" {
 			m.selJID = m.openJID
 		}
-	case newMsg:
-		return m, m.addMsg(msg.m)
-	case sentMsg:
-		if msg.err != nil {
+	case whatsapp.NewMsg:
+		return m, m.addMsg(msg.M)
+	case whatsapp.SentMsg:
+		if msg.Err != nil {
 			// give the text back to the chat it was meant for, so nothing is lost and
 			// nothing lands in another chat's input
-			reason := cleanLine(msg.err.Error())
-			if msg.chat == m.openJID {
+			reason := text.CleanLine(msg.Err.Error())
+			if msg.Chat == m.openJID {
 				// put it back in front of anything typed since, where it can be seen
 				typing := len(m.draft) > 0 && m.mode == "INSERT"
-				m.draft = []rune(joinDrafts(msg.text, string(m.draft)))
+				m.draft = []rune(joinDrafts(msg.Text, string(m.draft)))
 				if !typing { // never pull INSERT mode out from under someone typing
 					m.mode = "NORMAL"
 				}
@@ -399,9 +422,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.emoMatches, m.emoSel, m.emoQuery = nil, 0, ""
 				}
 			} else {
-				m.park(msg.chat, msg.text)
-				name := msg.chat
-				if c := m.chat(msg.chat); c != nil {
+				m.park(msg.Chat, msg.Text)
+				name := msg.Chat
+				if c := m.chat(msg.Chat); c != nil {
 					name = c.Name
 				}
 				m.status = "send to " + name + " failed: " + reason + " · text kept in that chat"
@@ -409,16 +432,16 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			break
 		}
 		m.status = ""
-		return m, m.addMsg(msg.m)
-	case typingMsg:
-		if msg.on {
-			m.typing[msg.chat] = time.Now().Add(typingFor)
+		return m, m.addMsg(msg.M)
+	case whatsapp.TypingMsg:
+		if msg.On {
+			m.typing[msg.Chat] = time.Now().Add(typingFor)
 		} else {
-			delete(m.typing, msg.chat)
+			delete(m.typing, msg.Chat)
 		}
-	case membersMsg:
-		if c := m.chat(msg.chat); c != nil {
-			c.Members = msg.members
+	case whatsapp.MembersMsg:
+		if c := m.chat(msg.Chat); c != nil {
+			c.Members = msg.Members
 		}
 	case tea.KeyMsg:
 		return m, m.key(msg)
@@ -426,10 +449,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m *model) addMsg(msg Msg) tea.Cmd {
+func (m *model) addMsg(msg store.Msg) tea.Cmd {
 	c := m.chat(msg.Chat)
 	if c == nil {
-		c = &Chat{JID: msg.Chat, Group: strings.HasSuffix(msg.Chat, "@g.us")}
+		c = &store.Chat{JID: msg.Chat, Group: strings.HasSuffix(msg.Chat, "@g.us")}
 		c.Name = m.wa.ChatName(context.Background(), msg.Chat)
 		if c.Name == "" {
 			c.Name = "+" + strings.SplitN(msg.Chat, "@", 2)[0]
@@ -458,7 +481,7 @@ func (m *model) addMsg(msg Msg) tea.Cmd {
 	}
 	if c.JID == m.openJID && m.focusOn == "chat" {
 		m.clearUnread(c)
-		return m.wa.MarkRead(c.JID, []Msg{msg})
+		return m.wa.MarkRead(c.JID, []store.Msg{msg})
 	}
 	c.Unread++ // the event handler already stored it
 	return nil

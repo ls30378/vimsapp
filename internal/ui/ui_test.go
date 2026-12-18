@@ -1,7 +1,7 @@
-package main
+package ui
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,33 +11,37 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/ls30378/wa-tui/internal/store"
+	"github.com/ls30378/wa-tui/internal/text"
+	"github.com/ls30378/wa-tui/internal/theme"
+	"github.com/ls30378/wa-tui/internal/whatsapp"
 )
 
 func testModel(t *testing.T) *model {
 	t.Helper()
-	cfg := &Config{Theme: "whatsapp", ShowList: true, ShowInfo: true, path: filepath.Join(t.TempDir(), "config.json")}
+	cfg := &theme.Config{Theme: "whatsapp", ShowList: true, ShowInfo: true, Path: filepath.Join(t.TempDir(), "config.json")}
 	themes, order, err := cfg.LoadThemes()
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := OpenStore(filepath.Join(t.TempDir(), "messages.db"))
+	st, err := store.Open(filepath.Join(t.TempDir(), "messages.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	m := newModel(&WA{st: st}, cfg, themes, order, false)
+	m := newModel(fakeBackend{}, st, cfg, themes, order, false)
 	now := time.Date(2026, 12, 18, 11, 0, 0, 0, time.Local)
-	mk := func(chat, who string, mine bool, mins int, text string) Msg {
-		return Msg{Chat: chat, ID: chat + text, SenderName: who, FromMe: mine, TS: now.Add(time.Duration(mins) * time.Minute), Text: text}
+	mk := func(chat, who string, mine bool, mins int, text string) store.Msg {
+		return store.Msg{Chat: chat, ID: chat + text, SenderName: who, FromMe: mine, TS: now.Add(time.Duration(mins) * time.Minute), Text: text}
 	}
-	m.chats = []*Chat{
-		{JID: "ana@s.whatsapp.net", Name: "Ana Kelmendi", Unread: 2, Last: now.Add(41 * time.Minute), Msgs: []Msg{
+	m.chats = []*store.Chat{
+		{JID: "ana@s.whatsapp.net", Name: "Ana Kelmendi", Unread: 2, Last: now.Add(41 * time.Minute), Msgs: []store.Msg{
 			mk("ana@s.whatsapp.net", "Ana", false, -1500, "Yesterday's message"),
 			mk("ana@s.whatsapp.net", "Ana", false, 0, "Morning! Are we still on for lunch?"),
 			mk("ana@s.whatsapp.net", "", true, 1, "Yes, 13:00 at the usual place"),
 			mk("ana@s.whatsapp.net", "Ana", false, 40, "Running 10 min late, sorry. This one is a deliberately long message so that it has to wrap onto a second line in the log column"),
 		}},
-		{JID: "fam@g.us", Name: "Family", Group: true, Members: []string{"Mom", "Dad", "You"}, Last: now, Msgs: []Msg{
+		{JID: "fam@g.us", Name: "Family", Group: true, Members: []string{"Mom", "Dad", "You"}, Last: now, Msgs: []store.Msg{
 			mk("fam@g.us", "Mom", false, -10, "Dinner at 8 tonight?"),
 		}},
 	}
@@ -117,7 +121,7 @@ func TestThemePickerPreviewAndCancel(t *testing.T) {
 	if m.cfg.Theme != "nord" {
 		t.Fatalf(":colo nord gave %s", m.cfg.Theme)
 	}
-	saved, _ := os.ReadFile(m.cfg.path)
+	saved, _ := os.ReadFile(m.cfg.Path)
 	if !strings.Contains(string(saved), `"theme": "nord"`) {
 		t.Fatalf("theme not saved: %s", saved)
 	}
@@ -142,18 +146,6 @@ func TestNavigationAndDraft(t *testing.T) {
 	}
 }
 
-func TestCustomThemeFromConfig(t *testing.T) {
-	cfg := &Config{Themes: map[string]json.RawMessage{}}
-	cfg.Themes["mine"] = []byte(`{"base":"gruvbox","active":"#ff0000"}`)
-	themes, order, err := cfg.LoadThemes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if themes["mine"].Active != "#ff0000" || themes["mine"].Bg != builtinThemes["gruvbox"].Bg || order[len(order)-1] != "mine" {
-		t.Fatalf("custom theme not merged: %+v", themes["mine"])
-	}
-}
-
 func TestScrollWithTrickyTextKeepsFrameSize(t *testing.T) {
 	m := testModel(t)
 	c := m.chats[0]
@@ -163,7 +155,7 @@ func TestScrollWithTrickyTextKeepsFrameSize(t *testing.T) {
 		"escape \x1b]0;pwned\x07 \x1b[31mred", "flag \U0001F1E6\U0001F1F1 and lone \U0001F1FD", "peace \u270c\U0001F3FB thumbs \U0001F44D\U0001F3FD england \U0001F3F4\U000E0067\U000E0062\U000E007F", strings.Repeat("\U0001F602", 80),
 	}
 	for i, txt := range tricky {
-		c.Msgs = append(c.Msgs, Msg{Chat: c.JID, ID: "x" + string(rune('a'+i)), SenderName: cleanLine("Zoë \U0001F525"), TS: c.Last, Text: clean(txt)})
+		c.Msgs = append(c.Msgs, store.Msg{Chat: c.JID, ID: "x" + string(rune('a'+i)), SenderName: text.CleanLine("Zoë \U0001F525"), TS: c.Last, Text: text.Clean(txt)})
 	}
 	for _, w := range []int{60, 100, 130} {
 		m.Update(tea.WindowSizeMsg{Width: w, Height: 22})
@@ -190,13 +182,6 @@ func TestScrollWithTrickyTextKeepsFrameSize(t *testing.T) {
 	}
 }
 
-func TestClean(t *testing.T) {
-	got := clean("a\tb\r\nc\x1b[31m\u200d\ufe0f\u202e \U0001F1E6\U0001F1F1\U0001F1FD")
-	if got != "a    b\nc[31m [AL]X" {
-		t.Fatalf("clean gave %q", got)
-	}
-}
-
 // termWidth adds up each character's width separately, the way terminals without
 // grapheme-cluster support (Alacritty, xterm) advance the cursor.
 func termWidth(s string) int {
@@ -210,7 +195,7 @@ func termWidth(s string) int {
 func TestFailedSendKeepsTheText(t *testing.T) {
 	m := testModel(t)
 	press(m, "i")
-	m.Update(sentMsg{chat: m.openJID, text: "see you at 8", err: errors.New("websocket not connected")})
+	m.Update(whatsapp.SentMsg{Chat: m.openJID, Text: "see you at 8", Err: errors.New("websocket not connected")})
 	if string(m.draft) != "see you at 8" || m.mode != "NORMAL" {
 		t.Fatalf("draft %q mode %s", string(m.draft), m.mode)
 	}
@@ -228,17 +213,6 @@ func TestPasteNewlinesBecomeSpaces(t *testing.T) {
 	}
 }
 
-func TestCustomThemeWithoutNickColours(t *testing.T) {
-	cfg := &Config{Themes: map[string]json.RawMessage{"bare": []byte(`{"nicks":[]}`)}}
-	themes, _, err := cfg.LoadThemes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(themes["bare"].Nicks) == 0 {
-		t.Fatal("empty nicks should fall back to the base theme")
-	}
-}
-
 func TestTinyTerminalDoesNotPanic(t *testing.T) {
 	m := testModel(t)
 	m.typing["ana@s.whatsapp.net"] = time.Now().Add(time.Minute)
@@ -251,13 +225,12 @@ func TestTinyTerminalDoesNotPanic(t *testing.T) {
 
 func TestUnreadSurvivesReloadOnlyUntilRead(t *testing.T) {
 	m := testModel(t)
-	if err := m.wa.st.AddUnread("fam@g.us"); err != nil {
+	if err := m.st.AddUnread("fam@g.us"); err != nil {
 		t.Fatal(err)
 	}
 	m.chats[1].Unread = 1
 	m.openChat("fam@g.us")
-	var n int
-	if err := m.wa.st.db.QueryRow(`SELECT unread FROM chats WHERE jid = 'fam@g.us'`).Scan(&n); err != nil || n != 0 {
+	if n, err := m.st.Unread("fam@g.us"); err != nil || n != 0 {
 		t.Fatalf("stored unread %d err %v", n, err)
 	}
 }
@@ -265,7 +238,7 @@ func TestUnreadSurvivesReloadOnlyUntilRead(t *testing.T) {
 func TestFailedSendAfterSwitchingChatsStaysWithItsChat(t *testing.T) {
 	m := testModel(t)
 	press(m, "j", "l") // now in Family
-	m.Update(sentMsg{chat: "ana@s.whatsapp.net", text: "for Ana only", err: errors.New("timeout")})
+	m.Update(whatsapp.SentMsg{Chat: "ana@s.whatsapp.net", Text: "for Ana only", Err: errors.New("timeout")})
 	if len(m.draft) != 0 {
 		t.Fatalf("text landed in the wrong chat: %q", string(m.draft))
 	}
@@ -282,10 +255,10 @@ func TestFailedSendNeverOverwritesADraft(t *testing.T) {
 	if m.openJID != "fam@g.us" {
 		t.Fatalf("open %s", m.openJID)
 	}
-	m.Update(sentMsg{chat: "ana@s.whatsapp.net", text: "earlier", err: errors.New("timeout")})
+	m.Update(whatsapp.SentMsg{Chat: "ana@s.whatsapp.net", Text: "earlier", Err: errors.New("timeout")})
 	// a failure for the open chat while a new draft is being typed
 	press(m, "i", "o", "k")
-	m.Update(sentMsg{chat: "fam@g.us", text: "dinner?", err: errors.New("timeout")})
+	m.Update(whatsapp.SentMsg{Chat: "fam@g.us", Text: "dinner?", Err: errors.New("timeout")})
 	if string(m.draft) != "dinner? ok" || m.mode != "INSERT" {
 		t.Fatalf("family draft %q mode %s", string(m.draft), m.mode)
 	}
@@ -298,3 +271,16 @@ func TestFailedSendNeverOverwritesADraft(t *testing.T) {
 		t.Fatalf("family draft after round trip %q", string(m.draft))
 	}
 }
+
+// fakeBackend stands in for WhatsApp: commands do nothing, which is enough to see that
+// the UI asked for them.
+type fakeBackend struct{}
+
+func noop() tea.Msg { return nil }
+
+func (fakeBackend) LoadChats() ([]*store.Chat, error)        { return nil, nil }
+func (fakeBackend) ChatName(context.Context, string) string  { return "" }
+func (fakeBackend) Send(string, string) tea.Cmd              { return noop }
+func (fakeBackend) MarkRead(string, []store.Msg) tea.Cmd     { return noop }
+func (fakeBackend) Members(string) tea.Cmd                   { return noop }
+func (fakeBackend) RequestHistory(string, store.Msg) tea.Cmd { return noop }

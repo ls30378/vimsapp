@@ -1,8 +1,8 @@
-package main
+package text
 
 import "strings"
 
-// clean makes message text safe and predictable to draw in a terminal.
+// Clean makes message text safe and predictable to draw in a terminal.
 //
 // Terminals and width libraries disagree on some characters, and a line the terminal
 // draws wider than we measured wraps and pushes the status bars off screen. So: tabs
@@ -12,7 +12,7 @@ import "strings"
 // separately, while width libraries measure the sequence as one.
 // Control characters are dropped too, which also stops a message from carrying escape
 // sequences that the terminal would run. Flags become their country code, [AL].
-func clean(s string) string {
+func Clean(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	var b strings.Builder
 	b.Grow(len(s))
@@ -49,7 +49,7 @@ func isRegional(r rune) bool { return r >= 0x1f1e6 && r <= 0x1f1ff }
 
 func regionalLetter(r rune) rune { return 'A' + (r - 0x1f1e6) }
 
-// cleanLine is clean for text that must stay on one line, such as names.
-func cleanLine(s string) string {
-	return strings.TrimSpace(strings.ReplaceAll(clean(s), "\n", " "))
+// CleanLine is Clean for text that must stay on one line, such as names.
+func CleanLine(s string) string {
+	return strings.TrimSpace(strings.ReplaceAll(Clean(s), "\n", " "))
 }
