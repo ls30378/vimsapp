@@ -274,3 +274,27 @@ func TestFailedSendAfterSwitchingChatsStaysWithItsChat(t *testing.T) {
 		t.Fatalf("Ana's draft %q", string(m.draft))
 	}
 }
+
+func TestFailedSendNeverOverwritesADraft(t *testing.T) {
+	m := testModel(t)
+	// a draft typed for Ana, parked when switching to Family
+	press(m, "i", "h", "e", "y", "esc", "J")
+	if m.openJID != "fam@g.us" {
+		t.Fatalf("open %s", m.openJID)
+	}
+	m.Update(sentMsg{chat: "ana@s.whatsapp.net", text: "earlier", err: errors.New("timeout")})
+	// a failure for the open chat while a new draft is being typed
+	press(m, "i", "o", "k")
+	m.Update(sentMsg{chat: "fam@g.us", text: "dinner?", err: errors.New("timeout")})
+	if string(m.draft) != "dinner? ok" || m.mode != "INSERT" {
+		t.Fatalf("family draft %q mode %s", string(m.draft), m.mode)
+	}
+	press(m, "esc", "K")
+	if string(m.draft) != "hey earlier" {
+		t.Fatalf("ana draft %q", string(m.draft))
+	}
+	press(m, "J")
+	if string(m.draft) != "dinner? ok" {
+		t.Fatalf("family draft after round trip %q", string(m.draft))
+	}
+}

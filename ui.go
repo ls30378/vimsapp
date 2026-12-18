@@ -141,18 +141,42 @@ func (m *model) clearUnread(c *Chat) {
 	}
 }
 
+// joinDrafts merges two pieces of unsent text so neither is lost.
+func joinDrafts(a, b string) string {
+	switch {
+	case a == "":
+		return b
+	case b == "":
+		return a
+	}
+	return a + " " + b
+}
+
+// park keeps text as the unsent draft of a chat that isn't open, merged with any already there.
+func (m *model) park(jid, text string) {
+	if jid == "" || text == "" {
+		return
+	}
+	m.unsent[jid] = joinDrafts(m.unsent[jid], text)
+}
+
+// switchDraft moves the input to another chat: the current draft is parked with the chat
+// it was typed in, and the new chat's parked draft comes back.
+func (m *model) switchDraft(jid string) {
+	if jid == m.openJID {
+		return
+	}
+	m.park(m.openJID, string(m.draft))
+	m.draft = []rune(m.unsent[jid])
+	delete(m.unsent, jid)
+}
+
 func (m *model) openChat(jid string) tea.Cmd {
 	c := m.chat(jid)
 	if c == nil {
 		return nil
 	}
-	if jid != m.openJID {
-		if len(m.draft) > 0 && m.openJID != "" { // keep an unsent draft with its chat
-			m.unsent[m.openJID] = string(m.draft)
-		}
-		m.draft = []rune(m.unsent[jid])
-		delete(m.unsent, jid)
-	}
+	m.switchDraft(jid)
 	m.openJID, m.selJID, m.focusOn, m.scroll, m.help = jid, jid, "chat", 0, false
 	var cmds []tea.Cmd
 	if c.Unread > 0 {
@@ -238,6 +262,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.chats = chats
 		m.sortChats()
 		if m.chat(m.openJID) == nil && len(m.chats) > 0 {
+			m.switchDraft(m.chats[0].JID)
 			m.openJID = m.chats[0].JID
 		}
 		if m.selJID == "" {
@@ -250,12 +275,16 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// give the text back to the chat it was meant for, so nothing is lost and
 			// nothing lands in another chat's input
 			reason := cleanLine(msg.err.Error())
-			if msg.chat == m.openJID && len(m.draft) == 0 {
-				m.draft = []rune(msg.text)
-				m.mode = "NORMAL"
-				m.status = "send failed: " + reason + " · i then Enter to retry"
+			if msg.chat == m.openJID {
+				// put it back in front of anything typed since, where it can be seen
+				typing := len(m.draft) > 0 && m.mode == "INSERT"
+				m.draft = []rune(joinDrafts(msg.text, string(m.draft)))
+				if !typing { // never pull INSERT mode out from under someone typing
+					m.mode = "NORMAL"
+				}
+				m.status = "send failed: " + reason + " · text is back in the input, i then Enter to retry"
 			} else {
-				m.unsent[msg.chat] = msg.text
+				m.park(msg.chat, msg.text)
 				name := msg.chat
 				if c := m.chat(msg.chat); c != nil {
 					name = c.Name
