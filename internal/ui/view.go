@@ -9,9 +9,9 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/ls30378/wa-tui/internal/store"
-	"github.com/ls30378/wa-tui/internal/text"
-	"github.com/ls30378/wa-tui/internal/theme"
+	"github.com/ls30378/vimsapp/internal/store"
+	"github.com/ls30378/vimsapp/internal/text"
+	"github.com/ls30378/vimsapp/internal/theme"
 )
 
 // Rendering: the frame is built line by line so every line is exactly the terminal width.
@@ -166,7 +166,7 @@ func (m *model) kindLabel(c *store.Chat) string {
 func (m *model) topBar() string {
 	t := m.th()
 	c := m.openChatPtr()
-	left := m.sty(t.Active, t.Panel).Bold(true).Render(" wa-tui ")
+	left := m.sty(t.Active, t.Panel).Bold(true).Render(" vimsapp ")
 	if c != nil {
 		left = m.sty(t.Active, t.Panel).Bold(true).Render(fmt.Sprintf(" %d:%s ", m.indexOf(c.JID)+1, c.Name)) +
 			m.sty(t.Dim, t.Panel).Render(" "+m.kindLabel(c))
@@ -456,7 +456,7 @@ func (m *model) inputLine() string {
 func (m *model) loginView() string {
 	t := m.th()
 	var b strings.Builder
-	b.WriteString(m.sty(t.Active, "").Bold(true).Render("wa-tui · link this terminal to WhatsApp") + "\n\n")
+	b.WriteString(m.sty(t.Active, "").Bold(true).Render("vimsapp · link this terminal to WhatsApp") + "\n\n")
 	b.WriteString("On your phone: WhatsApp → Settings → Linked devices → Link a device, then scan:\n\n")
 	if m.pairCode != "" {
 		b.WriteString("Or choose “Link with phone number instead” and enter: " + m.sty(t.Warn, "").Bold(true).Render(m.pairCode) + "\n\n")

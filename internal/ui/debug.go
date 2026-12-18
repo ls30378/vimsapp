@@ -12,7 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// With WA_TUI_DEBUG=<file>, every key, resize and frame is logged there: sizes and the
+// With VIMSAPP_DEBUG=<file>, every key, resize and frame is logged there: sizes and the
 // code points of unusual characters on screen. Keys pressed while typing a message,
 // command or search are logged as <text>, so no message text is recorded.
 var dbg struct {
@@ -22,7 +22,7 @@ var dbg struct {
 }
 
 func init() {
-	if p := os.Getenv("WA_TUI_DEBUG"); p != "" {
+	if p := os.Getenv("VIMSAPP_DEBUG"); p != "" {
 		f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 		if err == nil {
 			dbg.f, dbg.seen = f, map[rune]bool{}

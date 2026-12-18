@@ -1,4 +1,4 @@
-module github.com/ls30378/wa-tui
+module github.com/ls30378/vimsapp
 
 go 1.26.8
 

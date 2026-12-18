@@ -48,7 +48,7 @@ var Builtin = map[string]Theme{
 // Order is the order T and the picker cycle through; custom themes follow, sorted.
 var Order = []string{"whatsapp", "tokyonight", "gruvbox", "nord", "rosepine", "catppuccin", "latte"}
 
-// Config lives at ~/.config/wa-tui/config.json and is rewritten when the theme or panels change.
+// Config lives at ~/.config/vimsapp/config.json and is rewritten when the theme or panels change.
 type Config struct {
 	Theme    string                     `json:"theme"`
 	ShowList bool                       `json:"show_list"`
@@ -63,7 +63,7 @@ func ConfigPath() string {
 	if err != nil {
 		dir = filepath.Join(os.Getenv("HOME"), ".config")
 	}
-	return filepath.Join(dir, "wa-tui", "config.json")
+	return filepath.Join(dir, "vimsapp", "config.json")
 }
 
 func LoadConfig() (*Config, error) {

@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/ls30378/wa-tui/internal/text"
+	"github.com/ls30378/vimsapp/internal/text"
 
 	_ "modernc.org/sqlite"
 )

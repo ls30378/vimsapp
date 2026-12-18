@@ -8,7 +8,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/kyokomi/emoji/v2"
-	"github.com/ls30378/wa-tui/internal/text"
+	"github.com/ls30378/vimsapp/internal/text"
 )
 
 // emojiEntry is one pickable emoji: its shortcode name, the text that is sent, and the

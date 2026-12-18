@@ -1,4 +1,4 @@
-# wa-tui
+# vimsapp
 
 A terminal WhatsApp client with vim keys. It signs in as a **linked device** (like WhatsApp Web), so your phone stays the main device.
 
@@ -7,7 +7,7 @@ Built on [whatsmeow](https://github.com/tulir/whatsmeow), an unofficial library 
 ## Run
 
 ```sh
-make run          # build bin/wa-tui and start it
+make run          # build bin/vimsapp and start it
 ```
 
 `make help` lists the other targets: `offline` (browse the cache without connecting), `debug`, `test`, `race`, `check` (format, vet and race tests, before a commit), `install`, `clean`.
@@ -20,7 +20,9 @@ make run ARGS="-pair-phone 38344123456"   # your number, country code, digits on
 
 After linking, the phone sends recent history; chats fill in as it arrives.
 
-Files: session, message cache and log in `~/.local/share/wa-tui/`; settings in `~/.config/wa-tui/config.json`. To unlink, remove the device on the phone and delete `session.db`.
+Files: session, message cache and log in `~/.local/share/vimsapp/`; settings in `~/.config/vimsapp/config.json`. To unlink, remove the device on the phone and delete `session.db`.
+
+vimsapp used to be called wa-tui. On first start it moves `~/.local/share/wa-tui` and `~/.config/wa-tui` to the new names, so the linked session, chats and settings carry over.
 
 ## Keys
 
@@ -73,7 +75,7 @@ Media download/preview, replies/quotes, reactions, edits/deletes, sending files,
 ## Layout
 
 ```
-cmd/wa-tui/          main: flags, wiring, start-up
+cmd/vimsapp/          main: flags, wiring, start-up
 internal/whatsapp/   whatsmeow client: events, history, sending, read receipts, logging
 internal/store/      SQLite cache of messages and chats
 internal/ui/         Bubble Tea model, keys, view, emoji picker, debug log

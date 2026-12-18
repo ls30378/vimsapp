@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ls30378/wa-tui/internal/store"
-	"github.com/ls30378/wa-tui/internal/text"
+	"github.com/ls30378/vimsapp/internal/store"
+	"github.com/ls30378/vimsapp/internal/text"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"go.mau.fi/whatsmeow"

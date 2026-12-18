@@ -1,6 +1,6 @@
-BIN  := bin/wa-tui
-PKG  := ./cmd/wa-tui
-DATA := $(HOME)/.local/share/wa-tui
+BIN  := bin/vimsapp
+PKG  := ./cmd/vimsapp
+DATA ?= $(or $(XDG_DATA_HOME),$(HOME)/.local/share)/vimsapp
 
 .DEFAULT_GOAL := build
 .PHONY: build run offline debug test race vet fmt fmt-check check install clean help
@@ -8,7 +8,7 @@ DATA := $(HOME)/.local/share/wa-tui
 help: ## list the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-10s %s\n", $$1, $$2}'
 
-build: ## build bin/wa-tui
+build: ## build bin/vimsapp
 	go build -trimpath -o $(BIN) $(PKG)
 
 run: build ## build and start (extra flags: make run ARGS="-pair-phone 383...")
@@ -17,8 +17,8 @@ run: build ## build and start (extra flags: make run ARGS="-pair-phone 383...")
 offline: build ## browse the message cache without connecting to WhatsApp
 	./$(BIN) -offline $(ARGS)
 
-debug: build ## start with the debug log (no message text) in ~/.local/share/wa-tui/debug.log
-	WA_TUI_DEBUG=$(DATA)/debug.log ./$(BIN) $(ARGS)
+debug: build ## start with the debug log (no message text) in ~/.local/share/vimsapp/debug.log
+	VIMSAPP_DEBUG=$(DATA)/debug.log ./$(BIN) $(ARGS)
 
 test: ## run the tests
 	go test ./...
@@ -37,7 +37,7 @@ fmt-check: ## fail if any file isn't formatted
 
 check: fmt-check vet race ## everything to run before a commit
 
-install: ## install wa-tui into $(go env GOPATH)/bin
+install: ## install vimsapp into $(go env GOPATH)/bin
 	go install -trimpath $(PKG)
 
 clean: ## remove build output

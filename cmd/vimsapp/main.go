@@ -1,4 +1,4 @@
-// wa-tui is a terminal WhatsApp client that signs in as a linked device.
+// vimsapp is a terminal WhatsApp client that signs in as a linked device.
 package main
 
 import (
@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/ls30378/wa-tui/internal/store"
-	"github.com/ls30378/wa-tui/internal/theme"
-	"github.com/ls30378/wa-tui/internal/ui"
-	"github.com/ls30378/wa-tui/internal/whatsapp"
+	"github.com/ls30378/vimsapp/internal/store"
+	"github.com/ls30378/vimsapp/internal/theme"
+	"github.com/ls30378/vimsapp/internal/ui"
+	"github.com/ls30378/vimsapp/internal/whatsapp"
 	"go.mau.fi/whatsmeow"
 	wastore "go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
@@ -20,20 +20,33 @@ import (
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "wa-tui:", err)
+		fmt.Fprintln(os.Stderr, "vimsapp:", err)
 		os.Exit(1)
 	}
 }
 
 func run() error {
-	defaultData := filepath.Join(os.Getenv("HOME"), ".local", "share", "wa-tui")
+	dataHome := filepath.Join(os.Getenv("HOME"), ".local", "share")
 	if x := os.Getenv("XDG_DATA_HOME"); x != "" {
-		defaultData = filepath.Join(x, "wa-tui")
+		dataHome = x
 	}
+	defaultData := filepath.Join(dataHome, "vimsapp")
 	dataDir := flag.String("data", defaultData, "folder for the session, message cache and log")
 	pairPhone := flag.String("pair-phone", "", "link with an 8-character code instead of a QR: your number with country code, digits only")
 	offline := flag.Bool("offline", false, "browse the message cache without connecting to WhatsApp")
 	flag.Parse()
+
+	// vimsapp was called wa-tui: carry its session, cache and settings over once, so
+	// nobody has to link the phone again
+	if *dataDir == defaultData {
+		if err := moveOnce(filepath.Join(dataHome, oldName), defaultData); err != nil {
+			return fmt.Errorf("moving data from %s: %w", oldName, err)
+		}
+	}
+	confDir := filepath.Dir(theme.ConfigPath())
+	if err := moveOnce(filepath.Join(filepath.Dir(confDir), oldName), confDir); err != nil {
+		return fmt.Errorf("moving settings from %s: %w", oldName, err)
+	}
 
 	if err := os.MkdirAll(*dataDir, 0o700); err != nil {
 		return err
@@ -42,7 +55,7 @@ func run() error {
 	if err := os.Chmod(*dataDir, 0o700); err != nil {
 		return err
 	}
-	logger, err := whatsapp.NewFileLogger(filepath.Join(*dataDir, "wa-tui.log"))
+	logger, err := whatsapp.NewFileLogger(filepath.Join(*dataDir, "vimsapp.log"))
 	if err != nil {
 		return err
 	}
@@ -65,7 +78,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	wastore.SetOSInfo("wa-tui", [3]uint32{0, 1, 0}) // the name shown under Linked devices on the phone
+	wastore.SetOSInfo("vimsapp", [3]uint32{0, 1, 0}) // the name shown under Linked devices on the phone
 	cli := whatsmeow.NewClient(device, logger.Sub("client"))
 
 	st, err := store.Open(filepath.Join(*dataDir, "messages.db"))
@@ -122,4 +135,26 @@ func run() error {
 
 	_, err = p.Run()
 	return err
+}
+
+// oldName is what vimsapp used to be called; its folders are moved over on first start.
+const oldName = "wa-tui"
+
+// moveOnce renames from to to when from exists and to doesn't yet.
+func moveOnce(from, to string) error {
+	if _, err := os.Stat(to); err == nil {
+		return nil
+	}
+	if _, err := os.Stat(from); err != nil {
+		return nil // nothing to move
+	}
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+		return err
+	}
+	if err := os.Rename(from, to); err != nil {
+		return err
+	}
+	// the log file kept its old name; give it the new one
+	_ = os.Rename(filepath.Join(to, oldName+".log"), filepath.Join(to, "vimsapp.log"))
+	return nil
 }

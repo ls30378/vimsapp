@@ -7,8 +7,8 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/ls30378/wa-tui/internal/store"
-	"github.com/ls30378/wa-tui/internal/whatsapp"
+	"github.com/ls30378/vimsapp/internal/store"
+	"github.com/ls30378/vimsapp/internal/whatsapp"
 )
 
 func TestScrollingPastTheTopAsksForOlderMessages(t *testing.T) {

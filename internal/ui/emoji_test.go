@@ -6,8 +6,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/ls30378/wa-tui/internal/text"
-	"github.com/ls30378/wa-tui/internal/whatsapp"
+	"github.com/ls30378/vimsapp/internal/text"
+	"github.com/ls30378/vimsapp/internal/whatsapp"
 )
 
 func typeText(m *model, s string) {
