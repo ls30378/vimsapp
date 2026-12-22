@@ -6,7 +6,7 @@ msg_file="$1"
 first_line="$(sed -n '1p' "$msg_file")"
 
 case "$first_line" in
-  Merge\ *|Revert\ *|fixup!\ *|squash!\ *) exit 0 ;;
+  Merge\ *|Revert\ *|fixup!\ *|squash!\ *|amend!\ *) exit 0 ;;
 esac
 
 types='feat|fix|chore|docs|style|refactor|perf|test|build|ci|revert'
@@ -19,7 +19,9 @@ if ! printf '%s\n' "$first_line" | grep -Eq "$pattern"; then
   exit 1
 fi
 
-if [ "${#first_line}" -gt 72 ]; then
-  echo "commit-msg: first line is ${#first_line} characters, max 72" >&2
+# wc -m, because sh may count bytes: a ✓ is one character
+length="$(printf '%s' "$first_line" | LC_ALL=C.UTF-8 wc -m)"
+if [ "$length" -gt 72 ]; then
+  echo "commit-msg: first line is $length characters, max 72" >&2
   exit 1
 fi

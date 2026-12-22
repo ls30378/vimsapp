@@ -1,7 +1,7 @@
 # Git hooks, installed by `make hooks`. Needs lefthook (`brew install lefthook`).
 # Skip one with LEFTHOOK_EXCLUDE=<name>, all with LEFTHOOK=0.
 pre-commit:
-  piped: true # format first, then check what will really be committed
+  piped: true # format first, then vet
   jobs:
     - name: gofmt
       glob: '*.go'
