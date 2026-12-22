@@ -107,7 +107,7 @@ func (m *model) sendDraft(text string) tea.Cmd {
 		return m.sendFiles(text)
 	}
 	m.draft, m.scroll, m.status, m.emoMatches, m.emoClosed = nil, 0, "sending…", nil, -1
-	return m.wa.Send(m.openJID, text)
+	return m.sendText(m.openJID, text)
 }
 
 func (m *model) keyPrompt(k tea.KeyMsg, s string) tea.Cmd {

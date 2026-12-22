@@ -44,7 +44,7 @@ func (m *model) sendFiles(typed string) tea.Cmd {
 	m.draft, m.files, m.scroll, m.emoMatches, m.emoClosed = nil, nil, 0, nil, -1
 	var cmds []tea.Cmd
 	if typed != "" && !files[0].Kind.HasCaption() {
-		cmds = append(cmds, m.wa.Send(chat, typed)) // on its own, or it would be lost
+		cmds = append(cmds, m.sendText(chat, typed)) // on its own, or it would be lost
 		typed = ""
 	}
 	idle := len(m.outbox) == 0
@@ -59,6 +59,13 @@ func (m *model) sendFiles(typed string) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+// sendText sends a text and counts it as on its way until its SentMsg comes, so that quitting
+// doesn't lose it.
+func (m *model) sendText(chat, s string) tea.Cmd {
+	m.texts++
+	return m.wa.Send(chat, s)
+}
+
 func (m *model) sendNext() tea.Cmd {
 	if len(m.outbox) == 0 {
 		return nil
@@ -69,6 +76,9 @@ func (m *model) sendNext() tea.Cmd {
 
 func (m *model) sendingStatus() string {
 	if len(m.outbox) == 0 {
+		if m.texts > 0 {
+			return "sending…"
+		}
 		return ""
 	}
 	s := "sending " + text.CleanLine(m.outbox[0].file.Name) + "…"
@@ -86,10 +96,14 @@ func (m *model) sentStatus() {
 	}
 }
 
-// quit ends the program, unless files are still going out: they would be lost.
+// quit ends the program, unless files or texts are still going out: they would be lost.
 func (m *model) quit() tea.Cmd {
 	if n := len(m.outbox); n > 0 {
 		m.status = fmt.Sprintf("still sending files (%d to go) · :q! quits anyway", n)
+		return nil
+	}
+	if m.texts > 0 {
+		m.status = "still sending your message · :q! quits anyway"
 		return nil
 	}
 	if m.plug != nil && m.plug.asking != nil {

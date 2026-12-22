@@ -49,7 +49,7 @@ func (m *model) builtinCommands() []command {
 		{cmd: "colo", desc: "change the colour theme", arg: true, also: "colorscheme"},
 		{cmd: "help", desc: "all keys"},
 		{cmd: "q", desc: "quit", also: "exit", care: true},
-		{cmd: "q!", desc: "quit even while files are being sent", also: "exit", care: true},
+		{cmd: "q!", desc: "quit even while something is being sent", also: "exit", care: true},
 		{cmd: "plugin", desc: "plugins: list, install, turn on and off, logs", also: "extension addon"},
 	}
 }

@@ -273,3 +273,63 @@ func TestASmallTerminalSaysWhyAFileWasRefused(t *testing.T) {
 		t.Fatal(screen(m))
 	}
 }
+
+func TestQuittingWaitsForTexts(t *testing.T) {
+	waits := func(t *testing.T, m *model) {
+		t.Helper()
+		if m.exec("q") != nil || m.key(tea.KeyMsg{Type: tea.KeyCtrlC}) != nil || !strings.HasPrefix(m.status, "still sending") {
+			t.Fatalf("it should wait, status %q", m.status)
+		}
+		if m.exec("q!") == nil {
+			t.Fatal(":q! should always quit")
+		}
+	}
+	ok := func(id string) whatsapp.SentMsg {
+		return whatsapp.SentMsg{M: store.Msg{Chat: ana, ID: id, FromMe: true, TS: time.Now(), Text: id}}
+	}
+
+	t.Run("typed", func(t *testing.T) {
+		m, _, _ := filesModel(t)
+		for _, s := range []string{"one", "two"} {
+			press(m, "i")
+			typeText(m, s)
+			press(m, "enter", "esc")
+		}
+		waits(t, m)
+		m.Update(ok("one"))
+		if m.status != "sending…" {
+			t.Fatalf("one is still on its way, status %q", m.status)
+		}
+		waits(t, m)
+		m.Update(ok("two"))
+		if m.status != "" || m.exec("q") == nil {
+			t.Fatalf("nothing left to wait for, status %q", m.status)
+		}
+	})
+	t.Run("failed", func(t *testing.T) {
+		m, _, _ := filesModel(t)
+		press(m, "i")
+		typeText(m, "one")
+		press(m, "enter", "esc")
+		waits(t, m)
+		m.Update(whatsapp.SentMsg{Chat: ana, Text: "one", Err: errorString("timeout")})
+		if string(m.draft) != "one" || !strings.Contains(m.status, "send failed: timeout") {
+			t.Fatalf("draft %q, status %q", string(m.draft), m.status)
+		}
+		if m.exec("q") == nil {
+			t.Fatal("nothing left to wait for")
+		}
+	})
+	t.Run("next to a file without a caption", func(t *testing.T) {
+		m, _, drop := filesModel(t)
+		drop("a.mp3")
+		typeText(m, "listen")
+		press(m, "enter", "esc")
+		m.Update(sent(ana, "1"))
+		waits(t, m)
+		m.Update(ok("listen"))
+		if m.exec("q") == nil {
+			t.Fatal("nothing left to wait for")
+		}
+	})
+}

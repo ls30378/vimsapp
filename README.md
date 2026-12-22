@@ -81,7 +81,7 @@ Your messages show `✓` once sent, `✓✓` when delivered and a coloured `✓�
 
 ## Sending files
 
-Drop a file on the terminal, or paste its full path: it shows above the message, and nothing is sent until you press `Enter`. What you type goes along as the caption of the first file. `Backspace` in an empty message removes the last file. JPEG and PNG go as photos, MP4 as video, MP3, M4A and Opus as audio, anything else as a document, up to 100 MB each. Photos and videos are sent without their hidden details, such as the position and the time they were taken (a GPS track recorded inside a video, as action cameras do, stays); documents go exactly as they are. If sending fails, the files that didn't go come back to the input. While files are going out, `:q` waits; `:q!` quits anyway.
+Drop a file on the terminal, or paste its full path: it shows above the message, and nothing is sent until you press `Enter`. What you type goes along as the caption of the first file. `Backspace` in an empty message removes the last file. JPEG and PNG go as photos, MP4 as video, MP3, M4A and Opus as audio, anything else as a document, up to 100 MB each. Photos and videos are sent without their hidden details, such as the position and the time they were taken (a GPS track recorded inside a video, as action cameras do, stays); documents go exactly as they are. If sending fails, the files that didn't go come back to the input. While a message or file is going out, `:q` doesn't quit; `:q!` quits anyway.
 
 ## Notifications
 

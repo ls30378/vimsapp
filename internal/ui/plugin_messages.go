@@ -279,7 +279,7 @@ func (m *model) pluginSend(c plugin.Call) error {
 		return fmt.Errorf("works once for each key or command of the plugin, within %s of it, and not from events or timers", sendWithin)
 	}
 	m.status = "sending for the plugin " + c.Plugin + "…"
-	m.plug.next = m.wa.Send(c.Action.Chat, s)
+	m.plug.next = m.sendText(c.Action.Chat, s)
 	return nil
 }
 

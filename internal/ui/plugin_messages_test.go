@@ -161,6 +161,7 @@ func TestASlowPluginDoesNotSendTwice(t *testing.T) {
 	typeText(p.model, "next") // typed ahead: not part of what Enter was for
 	p.until("the answer", p.answered)
 	wantSent(t, out, ana+" text hello")
+	p.send(whatsapp.SentMsg{M: store.Msg{Chat: ana, ID: "1", FromMe: true, Text: "hello"}})
 	if string(p.draft) != "next" {
 		t.Fatalf("%q", string(p.draft))
 	}
@@ -421,5 +422,20 @@ func TestAFailureInAnotherChatStaysVisible(t *testing.T) {
 	p.until("it to be sent", func() bool { return len(out.calls) == 1 })
 	if !strings.Contains(p.status, "send to Family failed") {
 		t.Fatal(p.status)
+	}
+}
+
+func TestQuittingWaitsForWhatPluginsSend(t *testing.T) {
+	t.Parallel()
+	p, _ := sendingModel(t, `"messages.send"`, `vimsapp.command("shout", "send", function(s) vimsapp.send(s) end)`)
+	p.until("the command", func() bool { return len(p.plug.cmds) == 1 })
+	p.command("shout hi")
+	p.until("the text", func() bool { return p.texts == 1 })
+	if p.exec("q") != nil || !strings.HasPrefix(p.status, "still sending") {
+		t.Fatalf("it should wait, status %q", p.status)
+	}
+	p.send(whatsapp.SentMsg{M: store.Msg{Chat: ana, ID: "1", FromMe: true, Text: "hi"}})
+	if p.exec("q") == nil {
+		t.Fatal("nothing left to wait for")
 	}
 }

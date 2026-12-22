@@ -100,6 +100,7 @@ type model struct {
 	files       []attach.File            // attached to the draft of the open chat
 	unsentFiles map[string][]attach.File // and to the unsent drafts of other chats
 	outbox      []outFile                // being sent, one at a time: the first is on its way
+	texts       int                      // how many texts are being sent
 
 	newFrom   string          // ID of the open chat's first unread message when it was opened
 	cmdChats  []*store.Chat   // the chats as listed when ":" was pressed: new messages must not move them
@@ -461,6 +462,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.BlurMsg:
 		m.blurred = true
 	case whatsapp.SentMsg:
+		m.texts = max(m.texts-1, 0)
 		if msg.Err != nil {
 			m.giveBack(msg.Chat, msg.Text, nil, msg.Err)
 			break
