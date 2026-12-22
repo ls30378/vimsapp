@@ -15,7 +15,21 @@ A WhatsApp client for the terminal, with vim keys. It signs in as a **linked dev
 
 ## Install
 
-You need [Go](https://go.dev/dl/) 1.26 or newer, `git`, `make` and a terminal with true colour. It is developed and used on Linux.
+You need a terminal with true colour. vimsapp is developed and used on Linux; the macOS builds are untested.
+
+Download the file for your system from the [releases](https://github.com/ls30378/vimsapp/releases), unpack it and put `vimsapp` in a folder that is in your `PATH`. On Linux, with the version you downloaded in the first line:
+
+```sh
+tar xzf vimsapp_0.1.0_linux_amd64.tar.gz vimsapp
+mkdir -p ~/.local/bin && mv vimsapp ~/.local/bin/
+~/.local/bin/vimsapp -version
+```
+
+`checksums.txt` beside it has the SHA-256 of each file. macOS blocks downloaded programs that aren't signed: `xattr -d com.apple.quarantine vimsapp` allows this one.
+
+### From source
+
+This needs [Go](https://go.dev/dl/) 1.26 or newer, `git` and `make`:
 
 ```sh
 git clone https://github.com/ls30378/vimsapp
@@ -25,7 +39,7 @@ make run          # build bin/vimsapp and start it
 
 `make install` puts `vimsapp` in Go's `bin` folder, so you can start it from anywhere if that folder is in your `PATH`.
 
-`make help` lists the other targets: `offline` (browse the cache without connecting), `debug`, `test`, `check`, `install`, `clean`.
+`make help` lists the other targets: `offline` (browse the cache without connecting), `debug`, `test`, `check`, `install`, `snapshot`, `clean`.
 
 ## Link your account
 
@@ -133,6 +147,8 @@ Media download/preview, replies/quotes, reactions, edits/deletes.
 ## Contributing
 
 `make check` runs what GitHub runs: formatting, `go vet` and the tests with the race detector, which needs a C compiler. `make hooks` installs git hooks that do the same before a push (they need [lefthook](https://lefthook.dev)) and check commit messages, which look like `feat(ui): add a scrollbar`: type, scope, at most 72 characters.
+
+To release, tag a commit on `main` whose check passed, and push the tag: `git tag v0.2.0 && git push origin v0.2.0`. GitHub then runs the check again, builds the downloads and publishes them with the list of changes. `make snapshot` tries the build here, without publishing; it needs [goreleaser](https://goreleaser.com).
 
 When you report a problem, leave out phone numbers, names and message text. `make debug` writes `debug.log` to the data folder. It leaves out what is typed and received, but lists the unusual characters seen on screen, such as emoji and Chinese or Japanese text. Read any log, and look for phone numbers, before you attach it.
 

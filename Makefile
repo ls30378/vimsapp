@@ -3,7 +3,7 @@ PKG  := ./cmd/vimsapp
 DATA ?= $(or $(XDG_DATA_HOME),$(HOME)/.local/share)/vimsapp
 
 .DEFAULT_GOAL := build
-.PHONY: build run offline debug test race vet fmt fmt-check check hooks install clean help
+.PHONY: build run offline debug test race vet fmt fmt-check check hooks install snapshot clean help
 
 help: ## list the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-10s %s\n", $$1, $$2}'
@@ -43,5 +43,8 @@ hooks: ## install the git hooks (needs lefthook)
 install: ## install vimsapp into $(go env GOPATH)/bin
 	go install -trimpath $(PKG)
 
+snapshot: ## try a release build in dist/, without publishing (needs goreleaser)
+	goreleaser release --snapshot --clean
+
 clean: ## remove build output
-	rm -rf bin
+	rm -rf bin dist dist-licenses

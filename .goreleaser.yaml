@@ -1,0 +1,49 @@
+# Builds the downloads of a release. The release workflow runs it for a version tag;
+# `make snapshot` tries it here without publishing (needs goreleaser).
+version: 2
+
+before:
+  hooks:
+    - sh scripts/licenses.sh dist-licenses/THIRD_PARTY_LICENSES
+
+builds:
+  - main: ./cmd/vimsapp
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+
+archives:
+  - name_template: "{{ .ProjectName }}_{{ .Version }}_{{ if eq .Os \"darwin\" }}macos{{ else }}{{ .Os }}{{ end }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - docs/plugins.md
+      - src: dist-licenses/THIRD_PARTY_LICENSES
+        strip_parent: true
+
+checksum:
+  name_template: checksums.txt
+
+source: # the GPL asks for the source next to the programs
+  enabled: true
+
+changelog:
+  use: github
+  format: "{{ .Message }}" # the default can print email addresses
+  groups:
+    - title: New
+      regexp: '^feat(\(.+\))?!?:.+$'
+      order: 0
+    - title: Fixed
+      regexp: '^fix(\(.+\))?!?:.+$'
+      order: 1
+    - title: Other changes
+      order: 2
+  filters:
+    exclude: ['^(test|chore|ci|style)(\(.+\))?!?:', '^Merge ']
+
+release:
+  prerelease: auto # v1.0.0-rc.1 is one

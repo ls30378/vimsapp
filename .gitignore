@@ -1,4 +1,6 @@
 /bin/
+/dist/
+/dist-licenses/
 /vimsapp
 *.db
 *.db-*

@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
+	"strings"
 	"syscall"
 	"time"
 
@@ -23,6 +25,20 @@ import (
 	wastore "go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 )
+
+// version is set by a release build.
+var version string
+
+// buildVersion is the release, or what Go knows about a build from source.
+func buildVersion() string {
+	if version != "" {
+		return version
+	}
+	if b, ok := debug.ReadBuildInfo(); ok && b.Main.Version != "" {
+		return strings.TrimPrefix(b.Main.Version, "v")
+	}
+	return "unknown"
+}
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == plugin.HostArg { // started by the app, for one plugin
@@ -48,7 +64,12 @@ func run() error {
 	dataDir := flag.String("data", defaultData, "folder for the session, message cache and log")
 	pairPhone := flag.String("pair-phone", "", "link with an 8-character code instead of a QR: your number with country code, digits only")
 	offline := flag.Bool("offline", false, "browse the message cache without connecting to WhatsApp")
+	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println("vimsapp", buildVersion())
+		return nil
+	}
 
 	// vimsapp was called wa-tui: carry its session, cache and settings over once, so
 	// nobody has to link the phone again
