@@ -159,7 +159,7 @@ func (m *model) updatePlugins(msg tea.Msg) tea.Cmd {
 			switch {
 			case p.grants.Enabled(pl.Manifest):
 				if err := p.mgr.Start(pl); err != nil {
-					notes = append(notes, n+": "+text.CleanLine(err.Error()))
+					notes = append(notes, n+": "+brief(err.Error(), 200))
 				}
 			case p.grants.On(n):
 				notes = append(notes, n+" is off: it wants new permissions · :plugin enable "+n)
@@ -273,7 +273,7 @@ func (m *model) addPluginFunc(c plugin.Call, to *[]pluginFunc, free func(string)
 // runPlugin calls a plugin's function because of what the user just did.
 func (m *model) runPlugin(f pluginFunc, args ...any) {
 	if err := m.plug.mgr.Invoke(f.ref, &plugin.Action{Chat: m.openJID, At: time.Now()}, args...); err != nil {
-		m.status = "plugin " + text.CleanLine(err.Error())
+		m.status = "plugin " + brief(err.Error(), 200)
 	}
 }
 
@@ -389,7 +389,7 @@ func (m *model) execPlugin(args string) tea.Cmd {
 			err := p.grants.Disable(name)
 			p.mgr.Stop(name) // also if saving failed
 			if err != nil {
-				return pluginDoneMsg{name, name + " is stopped, but will start again next time: " + text.CleanLine(err.Error())}
+				return pluginDoneMsg{name, name + " is stopped, but will start again next time: " + brief(err.Error(), 200)}
 			}
 			return pluginDoneMsg{name, name + " is off"}
 		}
@@ -399,14 +399,14 @@ func (m *model) execPlugin(args string) tea.Cmd {
 	pl, err := plugin.Read(filepath.Join(p.dir, name))
 	if verb == "log" {
 		if _, ran := p.mgr.Status(name); !ran && err != nil {
-			m.status = name + ": " + text.CleanLine(err.Error())
+			m.status = name + ": " + brief(err.Error(), 200)
 			return nil
 		}
 		p.page = "log " + name
 		return nil
 	}
 	if err != nil {
-		m.status = name + ": " + text.CleanLine(err.Error())
+		m.status = name + ": " + brief(err.Error(), 200)
 		return nil
 	}
 	if p.found == nil {
@@ -428,10 +428,10 @@ func (m *model) startPlugin(pl *plugin.Plugin) tea.Cmd {
 	return func() tea.Msg {
 		p.mgr.Stop(pl.Name)
 		if err := p.grants.Enable(pl.Manifest); err != nil {
-			return pluginDoneMsg{pl.Name, pl.Name + ": " + text.CleanLine(err.Error())}
+			return pluginDoneMsg{pl.Name, pl.Name + ": " + brief(err.Error(), 200)}
 		}
 		if err := p.mgr.Start(pl); err != nil {
-			return pluginDoneMsg{pl.Name, text.CleanLine(err.Error())}
+			return pluginDoneMsg{pl.Name, brief(err.Error(), 200)}
 		}
 		return pluginDoneMsg{pl.Name, pl.Name + " is on"}
 	}
