@@ -125,6 +125,8 @@ func (p *plugins) cancel(c plugin.Call) error {
 
 // tick runs the timers that are due. One that is still busy runs once when it is done.
 func (p *plugins) tick(now time.Time) {
+	// the longest waiting first, as the queue may not have room for all
+	slices.SortStableFunc(p.timers, func(a, b pluginTimer) int { return a.next.Compare(b.next) })
 	for i := range p.timers {
 		t := &p.timers[i]
 		if now.Before(t.next) {

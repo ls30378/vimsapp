@@ -38,8 +38,10 @@ const showEvents = `
 
 func TestEvents(t *testing.T) {
 	t.Parallel()
-	p := turnOn(t, `"messages.read"`, showEvents+`
-		vimsapp.on("message", function(m) vimsapp.status(m.chat.name .. " " .. m.sender .. " " .. m.text) end)`)
+	p := turnOn(t, `"messages.read"`, `local n = 0
+		vimsapp.on("started", function() vimsapp.status("started") end)
+		vimsapp.on("chat_opened", function(c) vimsapp.status("open " .. (c and c.name or "? after " .. n)) end)
+		vimsapp.on("message", function(m) n = n + 1 vimsapp.status(m.chat.name .. " " .. m.sender .. " " .. m.text) end)`)
 	p.until("started", p.bar("started"))
 	p.openChat("fam@g.us")
 	p.until("the chat", p.bar("open Family"))
@@ -50,11 +52,7 @@ func TestEvents(t *testing.T) {
 	}
 	p.send(whatsapp.NewMsg{M: store.Msg{Chat: "fam@g.us", ID: "new2", SenderName: "Mom", TS: time.Now(), Text: "secret"}})
 	p.openChat("ana@s.whatsapp.net")
-	p.until("the event without the chat", p.bar("open ?"))
-	p.until("nothing left to do", func() bool { return len(p.msgs) == 0 })
-	if p.bar("Family Mom secret")() {
-		t.Fatal("a message without permission")
-	}
+	p.until("the event without the chat, and no second message", p.bar("open ? after 1"))
 }
 
 func TestEventsWithoutPermission(t *testing.T) {
