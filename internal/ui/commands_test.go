@@ -68,7 +68,7 @@ func TestChoosingFromTheCommandList(t *testing.T) {
 func TestTypedCommandsStillRunAsTyped(t *testing.T) {
 	m := testModel(t)
 	for _, c := range []string{"q", "read", "set nolist", "set list", "2", "help", "nothing like this", "",
-		"file", "sent", "while", "be", "Q!", "q !", "exit"} {
+		"file", "sent", "while", "be", "Q!", "q !", "exit", "ts", "clear"} {
 		press(m, ":")
 		typeText(m, c)
 		if got := m.chosen(); got != (command{cmd: c}) {
@@ -86,6 +86,9 @@ func TestANewMessageDoesNotMoveTheChoice(t *testing.T) {
 	m.Update(whatsapp.NewMsg{M: store.Msg{Chat: fam, ID: "new", SenderName: "Mom", TS: time.Now().Add(time.Hour), Text: "hi"}})
 	if m.chats[0].JID != fam {
 		t.Fatal("the message should have moved Family to the top")
+	}
+	if row := m.chosen(); row.cmd != "2" {
+		t.Fatalf("Ana is chat 2 now, the list says %s", row.cmd)
 	}
 	press(m, "enter")
 	if m.openJID != ana || m.mode != "NORMAL" {

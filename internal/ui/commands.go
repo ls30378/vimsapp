@@ -31,7 +31,7 @@ func (m *model) commands() []command {
 	return []command{
 		{cmd: "b", desc: "open a chat by name, as in :b ana", arg: true, also: "buffer"},
 		{cmd: "history", desc: "load older messages from your phone", also: "older"},
-		{cmd: "read", desc: "clear all unread counts here", also: "unread"},
+		{cmd: "read", desc: "clear all unread counts here", also: "unread", care: true},
 		flip("bubbles", "messages as chat bubbles", m.cfg.Bubbles),
 		flip("preview", "last message under each chat", m.cfg.Preview),
 		flip("notify", "desktop notifications", m.cfg.Notify),
@@ -52,8 +52,8 @@ func (m *model) menu() []command {
 		switch name {
 		case "b", "buffer":
 			rows, find = nil, rest
-			for i, c := range m.cmdChats {
-				rows = append(rows, command{cmd: strconv.Itoa(i + 1), desc: text.CleanLine(c.Name), jid: c.JID})
+			for _, c := range m.cmdChats { // in a fixed order, but with the numbers ":3" would use now
+				rows = append(rows, command{cmd: strconv.Itoa(m.indexOf(c.JID) + 1), desc: text.CleanLine(c.Name), jid: c.JID})
 			}
 		case "colo", "colorscheme":
 			rows, find = nil, rest
