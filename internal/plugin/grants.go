@@ -58,6 +58,14 @@ func (g *Grants) On(name string) bool {
 	return g.all[name].Enabled
 }
 
+// Known reports whether the user ever approved a plugin with this name, and it wasn't removed since.
+func (g *Grants) Known(name string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	_, ok := g.all[name]
+	return ok
+}
+
 // Allowed reports whether the plugin is on, this version of it lists the permission, and the
 // user approved it. All three, so turning it off works at once, and an update can't go on using something its list no longer shows.
 func (g *Grants) Allowed(m Manifest, perm string) bool {

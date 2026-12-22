@@ -34,7 +34,28 @@ type Manifest struct {
 // Plugin is an installed plugin as read from its folder.
 type Plugin struct {
 	Manifest
-	Files map[string]string // the Lua files, by path in the folder
+	Files    map[string]string // the Lua files, by path in the folder
+	manifest string            // plugin.json as it is
+}
+
+var (
+	errTooLarge = fmt.Errorf("the plugin is larger than %d MB", maxSource>>20)
+	errTooMany  = fmt.Errorf("more than %d Lua files", maxFiles)
+)
+
+// newPlugin makes a plugin of the content of its files.
+func newPlugin(manifest string, files map[string]string) (*Plugin, error) {
+	if manifest == "" {
+		return nil, errors.New("there is no " + manifestName)
+	}
+	m, err := parseManifest([]byte(manifest))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", manifestName, err)
+	}
+	if _, ok := files["init.lua"]; !ok {
+		return nil, errors.New("there is no init.lua")
+	}
+	return &Plugin{Manifest: m, Files: files, manifest: manifest}, nil
 }
 
 var (
@@ -129,7 +150,7 @@ func Read(dir string) (*Plugin, error) {
 			return "", err
 		}
 		if left -= int64(len(b)); left < 0 {
-			return "", fmt.Errorf("the plugin is larger than %d MB", maxSource>>20)
+			return "", errTooLarge
 		}
 		return string(b), nil
 	}
@@ -138,14 +159,7 @@ func Read(dir string) (*Plugin, error) {
 	if err != nil {
 		return nil, err
 	}
-	m, err := parseManifest([]byte(raw))
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", manifestName, err)
-	}
-	if base := filepath.Base(dir); base != m.Name {
-		return nil, fmt.Errorf("the folder is %q but the plugin is called %q", text.CleanLine(base), m.Name)
-	}
-	p := &Plugin{Manifest: m, Files: map[string]string{}}
+	files := map[string]string{}
 	err = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -156,17 +170,21 @@ func Read(dir string) (*Plugin, error) {
 		if d.IsDir() || path.Ext(name) != ".lua" {
 			return nil
 		}
-		if len(p.Files) >= maxFiles {
-			return fmt.Errorf("more than %d Lua files", maxFiles)
+		if len(files) >= maxFiles {
+			return errTooMany
 		}
-		p.Files[name], err = read(name)
+		files[name], err = read(name)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := p.Files["init.lua"]; !ok {
-		return nil, errors.New("there is no init.lua")
+	p, err := newPlugin(raw, files)
+	if err != nil {
+		return nil, err
+	}
+	if base := filepath.Base(dir); base != p.Name {
+		return nil, fmt.Errorf("the folder is %q but the plugin is called %q", text.CleanLine(base), p.Name)
 	}
 	return p, nil
 }

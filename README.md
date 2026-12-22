@@ -72,7 +72,7 @@ vimsapp used to be called wa-tui. On first start it moves `~/.local/share/wa-tui
 | `:set bubbles`, `:set nobubbles` | messages as chat bubbles, yours on the right, instead of the compact log (off by default) |
 | `:set preview`, `:set nopreview` | the last message and its time under each chat (off by default) |
 | `:set notify`, `:set nonotify` | desktop notifications on / off |
-| `:plugin` | list plugins; `:plugin enable`, `disable` or `log` and a name |
+| `:plugin` | list plugins; `:plugin add user/repo` installs one from GitHub after showing what it may do; `:plugin update`, `remove`, `enable`, `disable` or `log` and a name |
 | `:q`, `Ctrl-c` | quit |
 
 ## Ticks

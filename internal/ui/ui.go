@@ -454,7 +454,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notifyWarn = true
 			m.status = "notifications: " + text.CleanLine(msg.err.Error()) + " · ringing the bell instead"
 		}
-	case pluginsStartMsg, pluginsChangedMsg, pluginDoneMsg, pluginCallMsg, pluginTickMsg, draftCheckedMsg:
+	case pluginsStartMsg, pluginsChangedMsg, pluginDoneMsg, pluginCallMsg, pluginTickMsg, draftCheckedMsg, pluginGotMsg:
 		return m, m.updatePlugins(msg)
 	case tea.FocusMsg:
 		m.blurred = false

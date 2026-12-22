@@ -26,10 +26,13 @@ type plugins struct {
 	dir    string // one folder per plugin
 	grants *plugin.Grants
 	mgr    *plugin.Manager
+	inst   *plugin.Installer
+	store  *plugin.Storage
 
 	found  map[string]*plugin.Plugin
-	broken map[string]error // folders that can't be used
-	told   map[string]int64 // the run of each plugin whose failure was shown
+	broken map[string]error      // folders that can't be used
+	pins   map[string]plugin.Pin // where the installed ones came from
+	told   map[string]int64      // the run of each plugin whose failure was shown
 	cmds   []pluginFunc
 	keys   []pluginFunc
 
@@ -55,8 +58,9 @@ type plugins struct {
 	said    map[string]time.Time // when each plugin last showed something by itself
 	rang    map[string]time.Time // when each plugin last showed a notification
 
-	page string         // "" for none, "list", or "log " and a name
-	ask  *plugin.Plugin // waiting for the user's yes
+	page    string   // "" for none, "list", "getting", or "log " and a name
+	getting *getting // what the page "getting" waits for
+	ask     *question
 }
 
 // pluginFunc is a command or a key a plugin added.
@@ -96,7 +100,7 @@ func (m *model) enablePlugins(exe, dir string, send func(tea.Msg)) (func(), erro
 	if err != nil {
 		return nil, err // no plugin runs: what the user allowed is unknown
 	}
-	p := &plugins{dir: filepath.Join(dir, "plugins"), grants: grants, told: map[string]int64{}, busy: map[string]bool{}, said: map[string]time.Time{}, rang: map[string]time.Time{},
+	p := &plugins{dir: filepath.Join(dir, "plugins"), grants: grants, inst: plugin.NewInstaller(dir), store: plugin.NewStorage(dir), told: map[string]int64{}, busy: map[string]bool{}, said: map[string]time.Time{}, rang: map[string]time.Time{},
 		status: map[string]pluginStatus{}, changed: map[string]draftChange{}, ended: make(chan struct{})}
 	// onUI makes a function that plugins can ask for out of one that needs the model
 	onUI := func(do func(plugin.Call) (any, error)) plugin.Func {
@@ -151,7 +155,7 @@ func (m *model) enablePlugins(exe, dir string, send func(tea.Msg)) (func(), erro
 			return nil, nil
 		}),
 	}
-	maps.Copy(funcs, plugin.NewStorage(dir).Funcs())
+	maps.Copy(funcs, p.store.Funcs())
 	maps.Copy(funcs, plugin.Outside())
 	p.mgr = plugin.NewManager(exe, grants, funcs)
 	m.plug = p
@@ -198,7 +202,15 @@ func brief(s string, w int) string {
 	return cut(strings.Join(strings.Fields(s), " "), w)
 }
 
-func (p *plugins) scan() { p.found, p.broken = plugin.Find(p.dir) }
+func (p *plugins) scan() {
+	var err error
+	p.found, p.broken = plugin.Find(p.dir)
+	if p.pins, err = p.inst.Pins(); err != nil {
+		p.broken["plugins.lock"] = err
+	}
+}
+
+func (p *plugins) folder(name string) string { return filepath.Join(p.dir, name) }
 
 func (p *plugins) names() []string {
 	var out []string
@@ -218,11 +230,21 @@ func (m *model) updatePlugins(msg tea.Msg) tea.Cmd {
 	wait := func() tea.Msg { <-p.mgr.Changes(); return pluginsChangedMsg{} }
 	switch msg := msg.(type) {
 	case pluginsStartMsg:
-		p.scan()
 		var notes []string
+		gone, err := p.inst.Repair(p.grants.Forget)
+		if err != nil {
+			notes = append(notes, "plugins.lock: "+brief(err.Error(), 200))
+		}
+		for _, n := range gone {
+			if p.inst.Exists(n) {
+				notes = append(notes, n+" is off: its folder is not the one you installed · :plugin enable "+n)
+			}
+		}
+		p.scan()
 		for _, n := range p.names() {
 			pl := p.found[n]
 			switch {
+			case slices.Contains(gone, n): // not the plugin that was approved
 			case p.grants.Enabled(pl.Manifest):
 				if err := p.mgr.Start(pl); err != nil {
 					notes = append(notes, n+": "+brief(err.Error(), 200))
@@ -253,6 +275,7 @@ func (m *model) updatePlugins(msg tea.Msg) tea.Cmd {
 		return wait
 	case pluginDoneMsg:
 		delete(p.busy, msg.name)
+		p.scan()
 		m.status = msg.status
 	case pluginCallMsg:
 		if msg.ctx.Err() != nil {
@@ -267,6 +290,8 @@ func (m *model) updatePlugins(msg tea.Msg) tea.Cmd {
 			return tea.Batch(cmd, pluginTick())
 		}
 		return cmd
+	case pluginGotMsg:
+		m.pluginGot(msg)
 	case draftCheckedMsg:
 		return m.draftChecked(msg)
 	case pluginTickMsg:
@@ -415,7 +440,9 @@ func (m *model) listPlugins() {
 			p.subRows = append(p.subRows, command{cmd: "plugin enable " + n, desc: "turn on · " + desc, care: true})
 		}
 		p.subRows = append(p.subRows, command{cmd: "plugin log " + n, desc: "what it printed, and why it stopped"})
+		p.subRows = append(p.subRows, p.installRows(n)...)
 	}
+	p.subRows = append(p.subRows, command{cmd: "plugin add", desc: "install one from GitHub, as in :plugin add user/repo", arg: true})
 }
 
 // state is a word for what the plugin is doing, and its description.
@@ -449,9 +476,12 @@ func (m *model) execPlugin(args string) tea.Cmd {
 		p.page = "list"
 		return nil
 	}
-	if !slices.Contains([]string{"enable", "disable", "log"}, verb) {
-		m.status = "use :plugin, or :plugin enable, disable or log with a name"
+	if !validVerb(verb) {
+		m.status = "use :plugin, or :plugin add, update, remove, enable, disable or log"
 		return nil
+	}
+	if verb == "add" {
+		return m.addPlugin(name)
 	}
 	if !plugin.ValidName(name) {
 		m.status = "which plugin? :plugin lists them"
@@ -461,7 +491,13 @@ func (m *model) execPlugin(args string) tea.Cmd {
 		m.status = name + " is still starting or stopping"
 		return nil
 	}
-	if verb == "disable" {
+	switch verb {
+	case "update":
+		return m.updatePlugin(name)
+	case "remove":
+		m.removePlugin(name)
+		return nil
+	case "disable":
 		if !p.grants.On(name) {
 			m.status = name + " is not on"
 			return nil
@@ -476,6 +512,12 @@ func (m *model) execPlugin(args string) tea.Cmd {
 				return pluginDoneMsg{name, name + " is stopped, but will start again next time: " + brief(err.Error(), 200)}
 			}
 			return pluginDoneMsg{name, name + " is off"}
+		}
+	}
+	if _, ok := p.pins[name]; ok && verb == "enable" { // its folder may have been replaced since the start
+		if _, err := p.inst.Repair(p.grants.Forget); err != nil {
+			m.status = name + ": " + brief(err.Error(), 200)
+			return nil
 		}
 	}
 	// read now and not in a tea.Cmd: a question that came up later could take a key meant for
@@ -500,7 +542,15 @@ func (m *model) execPlugin(args string) tea.Cmd {
 	if p.grants.Enabled(pl.Manifest) {
 		return m.startPlugin(pl)
 	}
-	p.ask = pl
+	added := p.grants.Missing(pl.Manifest)
+	if len(added) == len(pl.Permissions) {
+		added = nil // none was approved before, so there is nothing to tell apart
+	}
+	p.ask = &question{pl: pl, added: added, title: "Turn on the plugin " + pl.Name + "?", perms: true, verb: "turn on", no: pl.Name + " was not turned on",
+		yes: func() tea.Cmd { return m.startPlugin(pl) }}
+	if p.store.HasData(name) && !p.grants.Known(name) {
+		p.ask.notes = []string{"It can read what an earlier plugin with this name stored here."}
+	}
 	return nil
 }
 
@@ -530,17 +580,24 @@ func (m *model) keyPluginPage(k tea.KeyMsg, s string) (bool, tea.Cmd) {
 	if p == nil {
 		return false, nil
 	}
-	if pl := p.ask; pl != nil {
+	if q := p.ask; q != nil {
+		if time.Since(q.appear) < readTime {
+			return true, nil // it came up by itself: the key was meant for something else
+		}
 		p.ask = nil
 		if s != "y" || k.Paste {
-			m.status = pl.Name + " was not turned on"
+			m.status = q.no
 			return true, nil
 		}
-		if !m.askFits(pl, m.logHeight()) {
+		if !m.askFits(q, m.logHeight()) {
 			m.status = "make the window larger first: the question has to fit"
 			return true, nil
 		}
-		return true, m.startPlugin(pl)
+		return true, q.yes()
+	}
+	if p.getting != nil {
+		m.status = p.giveUp()
+		return true, nil
 	}
 	if p.page != "" {
 		p.page = ""
@@ -560,8 +617,10 @@ func (m *model) pluginPage(h int) []string {
 	case p.ask != nil:
 		lines = m.askLines(p.ask)
 		if !m.askFits(p.ask, h) {
-			lines = []string{" make the window larger to answer the question about " + p.ask.Name}
+			lines = []string{" make the window larger to answer the question about " + p.ask.pl.Name}
 		}
+	case p.getting != nil:
+		lines = p.gettingLines(m)
 	case p.page == "list":
 		if lines = m.pluginListLines(); len(lines) > h && h > 1 {
 			more := fmt.Sprintf("  … %d more lines: make the window taller", len(lines)-h+1)
@@ -581,13 +640,13 @@ func (m *model) pluginTitle(s string) string {
 }
 
 // askFits reports whether all of the question can be read.
-func (m *model) askFits(pl *plugin.Plugin, h int) bool {
-	return m.w >= 30 && len(m.askLines(pl)) <= h
+func (m *model) askFits(q *question, h int) bool {
+	return m.w >= 30 && len(m.askLines(q)) <= h
 }
 
-// askLines is the question before a plugin is turned on. Nothing in it is cut.
-func (m *model) askLines(pl *plugin.Plugin) []string {
-	t := m.th()
+// askLines is a question about a plugin. Nothing in it is cut.
+func (m *model) askLines(q *question) []string {
+	t, pl := m.th(), q.pl
 	row := func(mark, s, color string) []string {
 		var out []string
 		for i, part := range wrap(s, max(10, m.w-6)) {
@@ -598,16 +657,28 @@ func (m *model) askLines(pl *plugin.Plugin) []string {
 		}
 		return out
 	}
-	lines := append([]string{""}, row("", "Turn on the plugin "+pl.Name+"?", t.Active)...)
+	lines := append([]string{""}, row("", q.title, t.Active)...)
 	lines = append(lines, "")
+	for _, n := range q.notes {
+		color := t.Fg
+		if strings.HasSuffix(n, "LOST.") {
+			color = t.Warn
+		}
+		lines = append(lines, row("", n, color)...)
+	}
+	if len(q.notes) > 0 {
+		lines = append(lines, "")
+	}
 	if pl.Description != "" {
 		lines = append(lines, row("", "It says: "+pl.Description, t.Dim)...)
 		lines = append(lines, "")
 	}
+	if !q.perms {
+		return append(lines, row("", "y: "+q.verb+" · any other key: no", t.Active)...)
+	}
 	if len(pl.Permissions) == 0 {
 		lines = append(lines, row("", "It asks for no permissions: it can add commands, keys and themes, and show text.", t.Fg)...)
 	} else {
-		known := !slices.Equal(m.plug.grants.Missing(pl.Manifest), pl.Permissions)
 		lines = append(lines, row("", "It will be able to:", t.Fg)...)
 		for _, perm := range pl.Permissions {
 			desc, err := plugin.Describe(perm)
@@ -618,14 +689,14 @@ func (m *model) askLines(pl *plugin.Plugin) []string {
 			if strings.HasPrefix(perm, "run:") {
 				color = t.Warn
 			}
-			if known && slices.Contains(m.plug.grants.Missing(pl.Manifest), perm) {
+			if slices.Contains(q.added, perm) {
 				desc += " (new)"
 			}
 			lines = append(lines, row("• ", desc, color)...)
 		}
 	}
 	lines = append(lines, "")
-	return append(lines, row("", "Only turn on plugins you trust.  y: turn on · any other key: no", t.Active)...)
+	return append(lines, row("", "Only turn on plugins you trust.  y: "+q.verb+" · any other key: no", t.Active)...)
 }
 
 func (m *model) pluginListLines() []string {
@@ -640,12 +711,15 @@ func (m *model) pluginListLines() []string {
 		case "stopped", "wants more permissions":
 			color = t.Warn
 		}
-		perms := "no permissions"
+		perms, from := "no permissions", ""
+		if pin, ok := p.pins[n]; ok {
+			from = " · github.com/" + pin.Source + " (" + short(pin.Commit) + ")"
+		}
 		if l := p.found[n].Permissions; len(l) > 0 {
 			perms = strings.Join(l, ", ")
 		}
 		lines = append(lines, m.sty(t.Me, t.Bg).Render(fmt.Sprintf("  %-20s ", n))+m.sty(color, t.Bg).Render(word)+m.sty(t.Fg, t.Bg).Render("  "+desc),
-			m.sty(t.Dim, t.Bg).Render("    version "+brief(p.found[n].Version, 20)))
+			m.sty(t.Dim, t.Bg).Render("    version "+version(p.found[n])+from))
 		for _, part := range wrap(perms, max(10, m.w-6)) {
 			lines = append(lines, m.sty(t.Dim, t.Bg).Render("    "+part))
 		}
@@ -659,9 +733,9 @@ func (m *model) pluginListLines() []string {
 		lines = append(lines, m.sty(t.Warn, t.Bg).Render("  "+brief(n, 40)+" can't be used: "+brief(p.broken[n].Error(), 200)))
 	}
 	if len(p.found)+len(bad) == 0 {
-		lines = append(lines, m.sty(t.Fg, t.Bg).Render("  There are none yet. A plugin is a folder with plugin.json and init.lua, in:"))
+		lines = append(lines, m.sty(t.Fg, t.Bg).Render("  There are none yet. Get one with :plugin add user/repo, or make a folder with plugin.json and init.lua in:"))
 	}
-	return append(lines, "", m.sty(t.Dim, t.Bg).Render("  folder: "+text.CleanLine(p.dir)), m.sty(t.Dim, t.Bg).Render("  :plugin enable, disable or log, and a name"))
+	return append(lines, "", m.sty(t.Dim, t.Bg).Render("  folder: "+text.CleanLine(p.dir)), m.sty(t.Dim, t.Bg).Render("  :plugin add user/repo · :plugin update, remove, enable, disable or log, and a name"))
 }
 
 func (m *model) pluginLogLines(name string, h int) []string {

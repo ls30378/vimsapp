@@ -50,7 +50,7 @@ func (m *model) builtinCommands() []command {
 		{cmd: "help", desc: "all keys"},
 		{cmd: "q", desc: "quit", also: "exit", care: true},
 		{cmd: "q!", desc: "quit even while files are being sent", also: "exit", care: true},
-		{cmd: "plugin", desc: "plugins: list, turn on and off, logs", also: "extension addon"},
+		{cmd: "plugin", desc: "plugins: list, install, turn on and off, logs", also: "extension addon"},
 	}
 }
 

@@ -133,6 +133,31 @@ func (s *Storage) set(name, key string, v json.RawMessage) error {
 	return err
 }
 
+// HasSettings reports whether the user wrote settings for a plugin of this name.
+func (s *Storage) HasSettings(name string) bool {
+	_, err := os.Lstat(filepath.Join(s.dir, "plugin-settings", name+".json"))
+	return err == nil
+}
+
+// HasData reports whether a plugin of this name stored something.
+func (s *Storage) HasData(name string) bool {
+	_, err := os.Lstat(s.file(name))
+	return err == nil
+}
+
+// Forget deletes what the plugin stored, but not the settings the user wrote for it. The plugin
+// must not be running.
+func (s *Storage) Forget(name string) error {
+	st := s.of(name)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.data = nil
+	if err := os.Remove(s.file(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // settings is what the user wrote in plugin-settings/NAME.json, or an empty table.
 func (s *Storage) settings(name string) (any, error) {
 	v := map[string]any{}
