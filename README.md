@@ -6,6 +6,10 @@ A WhatsApp client for the terminal, with vim keys. It signs in as a **linked dev
 
 *With `:set bubbles` and `:set preview`; both are off at first. The chats are made up.*
 
+![The same group chat without bubbles, as a compact log with the time and name before each message](docs/screenshot-log.png)
+
+*The same chat without them: the compact log you start with.*
+
 > [!WARNING]
 > **vimsapp is unofficial.** It is not made, approved or supported by WhatsApp or Meta. WhatsApp says that using unofficial apps breaks its terms of service, and that it [can restrict or ban accounts](https://faq.whatsapp.com/1217634902127718) for it, temporarily or permanently. Use it at your own risk, ideally with a number you can afford to lose.
 
