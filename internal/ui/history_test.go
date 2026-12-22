@@ -159,3 +159,62 @@ func TestOneFailedChatDoesNotDropTheOthers(t *testing.T) {
 		t.Fatalf("other chat limit %d, status %q", m.limits[fam], m.status)
 	}
 }
+
+func TestTheTopLineShowsWhenScrolledUp(t *testing.T) {
+	t.Parallel()
+	const older, loading, start = "k here loads older messages", "loading older messages", "-- start of the chat --"
+	for _, bubbles := range []bool{false, true} {
+		for _, n := range []int{1, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18, 40} { // around where the chat stops fitting, and far from it
+			m := testModel(t)
+			m.cfg.Bubbles = bubbles
+			c := m.chat(ana)
+			c.Msgs = nil
+			for i := range n {
+				c.Msgs = append(c.Msgs, store.Msg{Chat: ana, ID: fmt.Sprint(i), SenderName: "Ana", TS: time.Date(2026, 12, 18, 9, i, 0, 0, time.Local), Text: fmt.Sprintf("message %d.", i)})
+			}
+			press(m, "l")
+			_ = m.View()
+			check := func(what, want string) {
+				t.Helper()
+				if s := screen(m); !strings.Contains(s, want) || !strings.Contains(s, "message 0.") {
+					t.Fatalf("%d messages, bubbles %v, %s: %q isn't on the screen:\n%s", n, bubbles, what, want, s)
+				}
+			}
+			press(m, "g", "g")
+			check("gg", older)
+			m.typing[ana] = time.Now().Add(time.Hour)
+			press(m, "g", "g")
+			check("while Ana types", older)
+			delete(m.typing, ana)
+			press(m, "G")
+			_ = m.View()
+			for range 200 { // one line at a time, until it asks the phone
+				press(m, "k")
+				if s := screen(m); strings.Contains(s, loading) {
+					break
+				}
+			}
+			check("k", loading)
+			delete(m.histAsk, ana)
+			m.histDone[ana] = true
+			check("the start", start)
+			press(m, "G")
+			if s := screen(m); !strings.Contains(s, fmt.Sprintf("message %d.", n-1)) || strings.Contains(s, "newer below") {
+				t.Fatalf("G should show the newest message:\n%s", s)
+			}
+		}
+	}
+}
+
+func TestScrollingInTinyWindows(t *testing.T) {
+	m := testModel(t)
+	press(m, "l")
+	m.typing[ana] = time.Now().Add(time.Hour)
+	for h := 1; h <= 14; h++ {
+		m.Update(tea.WindowSizeMsg{Width: 60, Height: h})
+		press(m, "g", "g")
+		_ = m.View()
+		press(m, "k", "j", "G")
+		_ = m.View()
+	}
+}

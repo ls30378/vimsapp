@@ -440,6 +440,9 @@ func (m *model) logLines(w, h int) []string {
 		footer = append(footer, m.sty(t.Dim, t.Bg).Render(" -!- typing…"))
 	}
 	maxScroll := max(0, len(lines)-(h-len(footer)))
+	if maxScroll > 0 { // the row that says how much is newer below takes a line too
+		maxScroll = min(maxScroll+1, len(lines))
+	}
 	if m.scroll > maxScroll {
 		m.scroll = maxScroll
 	}
