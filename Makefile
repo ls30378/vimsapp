@@ -11,7 +11,7 @@ help: ## list the targets
 build: ## build bin/vimsapp
 	go build -trimpath -o $(BIN) $(PKG)
 
-run: build ## build and start (extra flags: make run ARGS="-pair-phone 383...")
+run: build ## build and start (extra flags: make run ARGS="-pair-phone 1202...")
 	./$(BIN) $(ARGS)
 
 offline: build ## browse the message cache without connecting to WhatsApp
