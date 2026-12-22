@@ -328,20 +328,31 @@ func (m *model) logLines(w, h int) []string {
 	bar := m.sty(t.Faint, t.Bg).Render("│ ")
 	var lines []string
 	var lastDay string
-	for _, msg := range c.Msgs {
+	rule := func(label, color string) {
+		label = " " + label + " "
+		side := max(2, (w-2-ansi.StringWidthWc(label))/2)
+		lines = append(lines, m.sty(color, t.Bg).Render(" "+strings.Repeat("─", side)+label+strings.Repeat("─", side)))
+	}
+	for i, msg := range c.Msgs {
+		grouped := i > 0 && sameRun(c.Msgs[i-1], msg)
 		day := msg.TS.Format("Mon 2 Jan 2006")
 		if day != lastDay {
-			lastDay = day
-			label := " " + day + " "
-			side := max(2, (w-2-len(label))/2)
-			lines = append(lines, m.sty(t.Faint, t.Bg).Render(" "+strings.Repeat("─", side)+label+strings.Repeat("─", side)))
+			lastDay, grouped = day, false
+			rule(day, t.Faint)
+		}
+		if msg.ID == m.newFrom && m.newFrom != "" {
+			grouped = false
+			rule("new messages", t.Unread)
 		}
 		who, color := msg.SenderName, m.nick(msg.SenderName)
 		if msg.FromMe {
 			who, color = "you", t.Me
 		}
 		if ansi.StringWidthWc(who) > nickW {
-			who = ansi.TruncateWc(who, nickW, "…")
+			who = cut(who, nickW)
+		}
+		if grouped {
+			who = ""
 		}
 		head := m.sty(t.Dim, t.Bg).Render(" "+msg.TS.Format("15:04")+" ") +
 			m.sty(color, t.Bg).Render(strings.Repeat(" ", max(0, nickW-ansi.StringWidthWc(who)))+who) + m.sty("", t.Bg).Render(" ") + bar
@@ -385,6 +396,14 @@ func (m *model) logLines(w, h int) []string {
 	copy(out[pad:], shown)
 	copy(out[room:], footer)
 	return out
+}
+
+// runGap is how long a pause may be before a sender's name is shown again.
+const runGap = 5 * time.Minute
+
+// sameRun reports whether b carries on from a: same sender, shortly after.
+func sameRun(a, b store.Msg) bool {
+	return a.FromMe == b.FromMe && a.Sender == b.Sender && a.SenderName == b.SenderName && b.TS.Sub(a.TS) <= runGap
 }
 
 func (m *model) infoLines(h int) []string {

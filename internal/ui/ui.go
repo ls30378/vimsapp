@@ -93,6 +93,7 @@ type model struct {
 
 	limits   map[string]int       // chats showing more than the usual 400 messages
 	histAsk  map[string]time.Time // chats waiting for older messages from the phone
+	newFrom  string               // ID of the open chat's first unread message when it was opened
 	atTop    bool                 // the open chat is scrolled to its oldest message
 	histDone map[string]bool      // chats whose start has been reached
 
@@ -299,6 +300,9 @@ func (m *model) openChat(jid string) tea.Cmd {
 		return nil
 	}
 	m.switchDraft(jid)
+	if jid != m.openJID {
+		m.newFrom = ""
+	}
 	m.openJID, m.selJID, m.focusOn, m.scroll, m.help = jid, jid, "chat", 0, false
 	var cmds []tea.Cmd
 	if c.Unread > 0 {
@@ -307,6 +311,9 @@ func (m *model) openChat(jid string) tea.Cmd {
 			if !c.Msgs[i].FromMe {
 				unread = append(unread, c.Msgs[i])
 			}
+		}
+		if n := len(unread); n > 0 {
+			m.newFrom = unread[n-1].ID // the oldest one
 		}
 		m.clearUnread(c)
 		cmds = append(cmds, m.wa.MarkRead(jid, unread))
