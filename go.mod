@@ -10,6 +10,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.11.6
 	github.com/kyokomi/emoji/v2 v2.2.14
 	github.com/mdp/qrterminal/v3 v3.2.1
+	github.com/yuin/gopher-lua v1.1.2
 	go.mau.fi/libsignal v0.2.3
 	go.mau.fi/whatsmeow v0.0.0-20261216173742-6986d8707c02
 	google.golang.org/protobuf v1.36.12

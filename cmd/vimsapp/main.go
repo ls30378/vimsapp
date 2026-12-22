@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ls30378/vimsapp/internal/plugin"
 	"github.com/ls30378/vimsapp/internal/store"
 	"github.com/ls30378/vimsapp/internal/theme"
 	"github.com/ls30378/vimsapp/internal/ui"
@@ -21,6 +22,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == plugin.HostArg { // started by the app, for one plugin
+		if err := plugin.Host(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "vimsapp:", err)
 		os.Exit(1)
