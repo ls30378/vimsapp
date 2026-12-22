@@ -50,6 +50,7 @@ vimsapp used to be called wa-tui. On first start it moves `~/.local/share/wa-tui
 | `:history`, or `k` past the oldest message | ask your phone for 50 older messages in this chat (the phone must be online) |
 | `:colo nord`, `:colo` | set theme / list themes |
 | `:set list`, `:set nolist`, `:set info`, `:set noinfo` | panels |
+| `:set preview`, `:set nopreview` | the last message and its time under each chat (off by default) |
 | `:set notify`, `:set nonotify` | desktop notifications on / off |
 | `:q`, `Ctrl-c` | quit |
 

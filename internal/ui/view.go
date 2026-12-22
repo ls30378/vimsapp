@@ -272,7 +272,11 @@ func (m *model) listLines(w, h int, focus bool) []string {
 	}
 	sel := m.selIndex(list)
 	// keep the selection on screen
-	room := h - row
+	per := 1
+	if m.cfg.Preview {
+		per = 2
+	}
+	room := max(1, (h-row)/per)
 	start := 0
 	if sel >= room {
 		start = sel - room + 1
@@ -302,8 +306,38 @@ func (m *model) listLines(w, h int, focus bool) []string {
 		name := m.fit(m.sty(fg, bg).Bold(bold).Render(ansi.TruncateWc(c.Name, nameW, "…")), nameW, bg)
 		lines[row] = num + name + badge
 		row++
+		if m.cfg.Preview && row < h {
+			lines[row] = m.sty(t.Dim, bg).Render(previewLine(c, w, time.Now()))
+			row++
+		}
 	}
 	return lines
+}
+
+// previewLine is a chat's last message on one line, w cells wide, with its time at the end.
+func previewLine(c *store.Chat, w int, now time.Time) string {
+	if len(c.Msgs) == 0 {
+		return strings.Repeat(" ", w)
+	}
+	last := c.Msgs[len(c.Msgs)-1]
+	when := last.TS.Format("15:04")
+	if y, d := last.TS.Year(), last.TS.YearDay(); y != now.Year() {
+		when = last.TS.Format("2 Jan 06")
+	} else if d != now.YearDay() {
+		when = last.TS.Format("2 Jan")
+	}
+	msg := text.CleanLine(last.Text)
+	if last.FromMe {
+		msg = "you: " + msg
+	} else if c.Group {
+		msg = last.SenderName + ": " + msg
+	}
+	room := w - 4 - len(when) - 2 // the number's column, a space before the time and one after
+	if room < 1 {
+		return strings.Repeat(" ", w)
+	}
+	msg = cut(msg, room)
+	return "    " + msg + strings.Repeat(" ", room-ansi.StringWidthWc(msg)+1) + when + " "
 }
 
 func (m *model) sepLines(h int, color string) []string {

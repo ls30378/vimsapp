@@ -300,6 +300,9 @@ func (m *model) exec(c string) tea.Cmd {
 	case c == "set info" || c == "set noinfo":
 		m.cfg.ShowInfo = c == "set info"
 		m.saveCfg()
+	case c == "set preview" || c == "set nopreview":
+		m.cfg.Preview = c == "set preview"
+		m.saveCfg()
 	case c == "set notify" || c == "set nonotify":
 		m.cfg.Notify = c == "set notify"
 		m.status = "notifications off"

@@ -53,7 +53,8 @@ type Config struct {
 	Theme    string                     `json:"theme"`
 	ShowList bool                       `json:"show_list"`
 	ShowInfo bool                       `json:"show_info"`
-	Notify   bool                       `json:"notify"` // desktop notifications for new messages
+	Preview  bool                       `json:"preview"` // the last message under each chat's name
+	Notify   bool                       `json:"notify"`  // desktop notifications for new messages
 	Themes   map[string]json.RawMessage `json:"themes,omitempty"`
 
 	Path string `json:"-"` // where the config is read from and saved to

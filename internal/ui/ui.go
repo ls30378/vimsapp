@@ -44,7 +44,7 @@ var keymap = [][2]string{
 	{"h", "back to chat list"}, {"Space e", "show / hide chat list"}, {"Space i", "show / hide info panel"},
 	{"Space t", "pick colour theme"}, {"T", "next colour theme"}, {"J / K", "next / previous chat"},
 	{"i", "write a message (INSERT)"}, {"Alt-Enter", "new line (or Ctrl-j)"}, {":smi", "emoji while writing: Tab, Enter"}, {":history", "older messages (or k at the top)"}, {"Esc", "back to NORMAL"}, {"/", "search chats"},
-	{":", "command  :3  :b ana  :read  :q"}, {":colo", ":colo nord  :set nolist"}, {":set", ":set nonotify  :set notify"},
+	{":", "command  :3  :b ana  :read  :q"}, {":colo", ":colo nord  :set nolist"}, {":set", ":set preview  :set nonotify"},
 	{"Ctrl-d / u", "scroll half page"}, {"?", "toggle this help"},
 }
 
