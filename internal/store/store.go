@@ -5,6 +5,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/ls30378/vimsapp/internal/text"
@@ -21,7 +22,18 @@ type Msg struct {
 	FromMe     bool
 	TS         time.Time
 	Text       string
+	Status     Status // of a message of mine
 }
+
+// Status is how far a message of mine got. It only ever moves up.
+type Status int
+
+const (
+	Unknown Status = iota
+	Sent
+	Delivered
+	Read
+)
 
 // Chat is a conversation with its most recent messages.
 type Chat struct {
@@ -58,7 +70,21 @@ func Open(path string) (*Store, error) {
 	if _, err := db.Exec(schema); err != nil {
 		return nil, err
 	}
+	if err := addStatus(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("update the message cache: %w", err)
+	}
 	return &Store{db: db}, nil
+}
+
+// addStatus upgrades a cache made before ticks were shown. Its messages stay, as Unknown.
+func addStatus(db *sql.DB) error {
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = 'status'`).Scan(&n); err != nil || n > 0 {
+		return err
+	}
+	_, err := db.Exec(`ALTER TABLE messages ADD COLUMN status INTEGER NOT NULL DEFAULT 0`)
+	return err
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -69,7 +95,7 @@ func (s *Store) SaveMsgs(msgs []Msg) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	stmt, err := tx.Prepare(`INSERT OR IGNORE INTO messages (chat, id, sender, sender_name, from_me, ts, text) VALUES (?,?,?,?,?,?,?)`)
+	stmt, err := tx.Prepare(`INSERT OR IGNORE INTO messages (chat, id, sender, sender_name, from_me, ts, text, status) VALUES (?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		tx.Rollback()
 		return 0, err
@@ -77,7 +103,7 @@ func (s *Store) SaveMsgs(msgs []Msg) (int, error) {
 	defer stmt.Close()
 	added := 0
 	for _, m := range msgs {
-		res, err := stmt.Exec(m.Chat, m.ID, m.Sender, m.SenderName, m.FromMe, m.TS.Unix(), m.Text)
+		res, err := stmt.Exec(m.Chat, m.ID, m.Sender, m.SenderName, m.FromMe, m.TS.Unix(), m.Text, m.Status)
 		if err != nil {
 			tx.Rollback()
 			return 0, err
@@ -87,6 +113,35 @@ func (s *Store) SaveMsgs(msgs []Msg) (int, error) {
 		}
 	}
 	return added, tx.Commit()
+}
+
+// SetStatus raises the status of messages of mine and returns the IDs it doesn't have.
+func (s *Store) SetStatus(chat string, ids []string, status Status) (missing []string, err error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	for _, id := range ids {
+		res, err := tx.Exec(`UPDATE messages SET status = MAX(status, ?) WHERE chat = ? AND id = ? AND from_me = 1`, status, chat, id)
+		if err != nil {
+			return nil, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			missing = append(missing, id)
+		}
+	}
+	return missing, tx.Commit()
+}
+
+// MsgStatus returns the stored status of a message (Unknown for one it doesn't have).
+func (s *Store) MsgStatus(chat, id string) (Status, error) {
+	var st Status
+	err := s.db.QueryRow(`SELECT status FROM messages WHERE chat = ? AND id = ?`, chat, id).Scan(&st)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Unknown, nil
+	}
+	return st, err
 }
 
 // SetChat records a chat's name (an empty name keeps the stored one).
@@ -119,7 +174,7 @@ func (s *Store) Unread(jid string) (int, error) {
 
 // LoadChatMsgs returns a chat's last limit messages, oldest first.
 func (s *Store) LoadChatMsgs(chat string, limit int) ([]Msg, error) {
-	rows, err := s.db.Query(`SELECT id, sender, sender_name, from_me, ts, text FROM (
+	rows, err := s.db.Query(`SELECT id, sender, sender_name, from_me, ts, text, status FROM (
 		SELECT rowid AS rid, * FROM messages WHERE chat = ? ORDER BY ts DESC, rowid DESC LIMIT ?
 	) ORDER BY ts, rid`, chat, limit)
 	if err != nil {
@@ -131,7 +186,7 @@ func (s *Store) LoadChatMsgs(chat string, limit int) ([]Msg, error) {
 		m := Msg{Chat: chat}
 		var ts int64
 		var sender, senderName sql.NullString
-		if err := rows.Scan(&m.ID, &sender, &senderName, &m.FromMe, &ts, &m.Text); err != nil {
+		if err := rows.Scan(&m.ID, &sender, &senderName, &m.FromMe, &ts, &m.Text, &m.Status); err != nil {
 			return nil, err
 		}
 		m.Sender, m.SenderName, m.TS = sender.String, text.CleanLine(senderName.String), time.Unix(ts, 0)
@@ -144,7 +199,7 @@ func (s *Store) LoadChatMsgs(chat string, limit int) ([]Msg, error) {
 // LoadChats returns every chat that has messages, with its last perChat messages, oldest first.
 func (s *Store) LoadChats(perChat int) ([]*Chat, error) {
 	chats := map[string]*Chat{}
-	rows, err := s.db.Query(`SELECT chat, id, sender, sender_name, from_me, ts, text FROM (
+	rows, err := s.db.Query(`SELECT chat, id, sender, sender_name, from_me, ts, text, status FROM (
 		SELECT rowid AS rid, *, ROW_NUMBER() OVER (PARTITION BY chat ORDER BY ts DESC, rowid DESC) AS rn FROM messages
 	) WHERE rn <= ? ORDER BY ts, rid`, perChat)
 	if err != nil {
@@ -155,7 +210,7 @@ func (s *Store) LoadChats(perChat int) ([]*Chat, error) {
 		var m Msg
 		var ts int64
 		var sender, senderName sql.NullString
-		if err := rows.Scan(&m.Chat, &m.ID, &sender, &senderName, &m.FromMe, &ts, &m.Text); err != nil {
+		if err := rows.Scan(&m.Chat, &m.ID, &sender, &senderName, &m.FromMe, &ts, &m.Text, &m.Status); err != nil {
 			return nil, err
 		}
 		m.Sender, m.SenderName, m.TS = sender.String, text.CleanLine(senderName.String), time.Unix(ts, 0)

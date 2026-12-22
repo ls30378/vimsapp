@@ -1,8 +1,10 @@
 package store
 
 import (
+	"database/sql"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -53,5 +55,56 @@ func TestStoreLoadsChatsInOrder(t *testing.T) {
 	one, err := st.LoadChatMsgs("a@s.whatsapp.net", 4)
 	if err != nil || len(one) != 4 || one[0].Text != "1" || one[3].Text != "4" {
 		t.Fatalf("LoadChatMsgs: %v %+v", err, one)
+	}
+}
+
+func TestAnOldCacheKeepsItsMessages(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "m.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// as created before the status column existed
+	if _, err := db.Exec(schema + `INSERT INTO messages (chat, id, from_me, ts, text) VALUES ('a', 'old', 1, 1700000000, 'hello')`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	for range 2 { // the second time there is nothing left to do
+		st, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		msgs, err := st.LoadChatMsgs("a", 10)
+		if err != nil || len(msgs) != 1 || msgs[0].Text != "hello" || msgs[0].Status != Unknown {
+			t.Fatalf("%+v, %v", msgs, err)
+		}
+		st.Close()
+	}
+}
+
+func TestStatusOnlyMovesUp(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "m.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.SaveMsgs([]Msg{{Chat: "a", ID: "mine", FromMe: true, Status: Sent}, {Chat: "a", ID: "theirs"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ set, want Status }{{Read, Read}, {Delivered, Read}, {Sent, Read}} {
+		missing, err := st.SetStatus("a", []string{"mine", "theirs", "gone"}, c.set)
+		if err != nil || !slices.Equal(missing, []string{"theirs", "gone"}) {
+			t.Fatalf("missing %q, %v", missing, err)
+		}
+		if got, err := st.MsgStatus("a", "mine"); err != nil || got != c.want {
+			t.Fatalf("after %d: %d, %v", c.set, got, err)
+		}
+	}
+	if got, err := st.MsgStatus("a", "gone"); err != nil || got != Unknown {
+		t.Fatalf("%d, %v", got, err)
+	}
+	chats, err := st.LoadChats(5)
+	if err != nil || len(chats) != 1 || chats[0].Msgs[0].Status != Read || chats[0].Msgs[1].Status != Unknown {
+		t.Fatalf("%+v, %v", chats, err)
 	}
 }

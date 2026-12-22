@@ -69,13 +69,16 @@ type Client struct {
 
 	mu     sync.Mutex
 	groups map[string]string // group JID -> subject
+
+	statusMu sync.Mutex              // held while saving a message of mine or a receipt for one
+	early    map[string]store.Status // receipts that came before their message was saved, by message ID
 }
 
 // SetSender sets where events go: the Bubble Tea program's Send.
 func (w *Client) SetSender(send func(tea.Msg)) { w.send = send }
 
 func New(cli *whatsmeow.Client, st *store.Store, log waLog.Logger) *Client {
-	w := &Client{cli: cli, st: st, log: log, groups: map[string]string{}, send: func(tea.Msg) {}}
+	w := &Client{cli: cli, st: st, log: log, groups: map[string]string{}, early: map[string]store.Status{}, send: func(tea.Msg) {}}
 	cli.AddEventHandler(w.handle)
 	return w
 }
@@ -89,7 +92,7 @@ func (w *Client) handle(evt any) {
 			return
 		}
 		w.ensureChat(ctx, m.Chat, e.Info.IsGroup)
-		added, err := w.st.SaveMsgs([]store.Msg{m})
+		added, err := w.save(&m)
 		if err != nil {
 			w.log.Errorf("save message: %v", err)
 		}
@@ -101,6 +104,8 @@ func (w *Client) handle(evt any) {
 		// if saving failed we can't tell whether it is new: better a repeat than a missed message
 		isNew := added > 0 || err != nil
 		w.send(NewMsg{M: m, Alert: isNew && !m.FromMe && time.Since(m.TS) < alertFor && !w.muted(ctx, e.Info.Chat)})
+	case *events.Receipt:
+		w.receipt(ctx, e)
 	case *events.HistorySync:
 		w.importHistory(ctx, e)
 	case *events.ChatPresence:
@@ -204,7 +209,7 @@ func (w *Client) convert(ctx context.Context, e *events.Message) (store.Msg, boo
 		}
 	}
 	return store.Msg{Chat: chat.String(), ID: e.Info.ID, Sender: sender.String(), SenderName: firstWord(name, e.Info.IsGroup),
-		FromMe: e.Info.IsFromMe, TS: e.Info.Timestamp, Text: body}, true
+		FromMe: e.Info.IsFromMe, TS: e.Info.Timestamp, Text: body, Status: statusOf(e)}, true
 }
 
 // firstWord keeps group logs readable: "Ana Kelmendi" becomes "Ana" in a group.
@@ -420,8 +425,8 @@ func (w *Client) deliver(ctx context.Context, chat string, jid types.JID, msg *w
 	if err != nil {
 		return store.Msg{}, err
 	}
-	m := store.Msg{Chat: chat, ID: resp.ID, Sender: w.cli.Store.GetJID().ToNonAD().String(), SenderName: "you", FromMe: true, TS: resp.Timestamp, Text: text.Clean(textOf(msg))}
-	if _, err := w.st.SaveMsgs([]store.Msg{m}); err != nil {
+	m := store.Msg{Chat: chat, ID: resp.ID, Sender: w.cli.Store.GetJID().ToNonAD().String(), SenderName: "you", FromMe: true, TS: resp.Timestamp, Text: text.Clean(textOf(msg)), Status: store.Sent}
+	if _, err := w.save(&m); err != nil {
 		w.log.Errorf("save sent message: %v", err)
 	}
 	return m, nil
