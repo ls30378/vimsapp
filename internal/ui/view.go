@@ -396,7 +396,14 @@ func (m *model) logLines(w, h int) []string {
 	c := m.openChatPtr()
 	out := make([]string, h)
 	if c == nil {
-		out[h/2] = m.sty(t.Dim, t.Bg).Render("  no chat open · history appears here after the phone syncs")
+		hint := "no chats yet · they appear after the phone syncs"
+		if len(m.chats) > 0 {
+			hint = "no chat open · j/k and Enter open one"
+			if !m.cfg.ShowList || m.focusOn != "list" {
+				hint = "no chat open · h shows your chats"
+			}
+		}
+		out[h/2] = m.sty(t.Dim, t.Bg).Render(cut("  "+hint, w))
 		return out
 	}
 	var lines []string
@@ -675,6 +682,8 @@ func (m *model) inputBox() string {
 	title, hint, color := "Message", "i write · : commands · ? keys", t.Border
 	if c := m.openChatPtr(); c != nil {
 		title = "Message to " + c.Name
+	} else if m.focusOn != "list" {
+		hint = "h chats · : commands · ? keys"
 	}
 	if by := m.changedBy(); by != "" {
 		title = "Changed by the plugin " + by + " · " + title
@@ -786,11 +795,10 @@ func (m *model) inputLine(w int, inBox bool) string {
 	case "SEARCH":
 		s = m.sty(t.Search, t.Bg).Render("/"+text.CleanLine(string(m.cmd))) + cursor
 	default:
-		name := ""
+		s = m.sty("", t.Bg).Render(" ")
 		if c := m.openChatPtr(); c != nil {
-			name = c.Name
+			s = m.sty(t.Active, t.Bg).Render(" [" + c.Name + "] ")
 		}
-		s = m.sty(t.Active, t.Bg).Render(" [" + name + "] ")
 		if inBox {
 			s = m.sty(t.Active, t.Bg).Bold(true).Render("› ")
 		} else if n := len(m.files); n > 0 {

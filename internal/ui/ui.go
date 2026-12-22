@@ -215,7 +215,11 @@ const historyWait = 30 * time.Second
 // loadOlder asks the phone for the messages before the oldest one shown in the open chat.
 func (m *model) loadOlder() tea.Cmd {
 	c := m.openChatPtr()
-	if c == nil || len(c.Msgs) == 0 {
+	if c == nil {
+		m.status = "open a chat first"
+		return nil
+	}
+	if len(c.Msgs) == 0 {
 		return nil
 	}
 	if m.histDone[c.JID] {
@@ -349,11 +353,28 @@ func (m *model) openChat(jid string) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+// closeChat leaves no chat open, as at the start: only the user opens one, since that marks it
+// as read.
+func (m *model) closeChat() {
+	m.switchDraft("")
+	m.openJID, m.newFrom, m.scroll = "", "", 0
+	m.status = "the chat you had open is gone"
+	if m.mode == "INSERT" {
+		m.mode = "NORMAL"
+	}
+	if m.cfg.ShowList {
+		m.focusOn = "list"
+	}
+}
+
 func (m *model) stepChat(d int) tea.Cmd {
 	if len(m.chats) == 0 {
 		return nil
 	}
 	i := m.indexOf(m.openJID)
+	if i < 0 && d < 0 {
+		i = 0 // none is open: K starts at the last one, as J does at the first
+	}
 	i = (i + d + len(m.chats)) % len(m.chats)
 	return m.openChat(m.chats[i].JID)
 }
@@ -436,13 +457,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.sortChats()
-		if m.chat(m.openJID) == nil && len(m.chats) > 0 {
-			m.switchDraft(m.chats[0].JID)
-			m.openJID = m.chats[0].JID
-			m.pluginEvent(evChatOpened, m.chats[0], nil)
+		if m.openJID != "" && m.chat(m.openJID) == nil {
+			m.closeChat()
 		}
-		if m.selJID == "" {
-			m.selJID = m.openJID
+		if m.chat(m.selJID) == nil && len(m.chats) > 0 {
+			m.selJID = m.chats[0].JID
 		}
 	case whatsapp.NewMsg:
 		cmd := m.addMsg(msg.M)
@@ -534,8 +553,8 @@ func (m *model) addMsg(msg store.Msg) tea.Cmd {
 			c.Name = "+" + strings.SplitN(msg.Chat, "@", 2)[0]
 		}
 		m.chats = append(m.chats, c)
-		if m.openJID == "" {
-			m.openJID, m.selJID = c.JID, c.JID
+		if m.selJID == "" {
+			m.selJID = c.JID
 		}
 	}
 	if msg.FromMe { // a receipt may have come between sending the message and showing it

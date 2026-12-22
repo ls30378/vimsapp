@@ -280,6 +280,9 @@ func (m *model) keyNormal(s string) tea.Cmd {
 		if list {
 			return m.openChat(m.selJID)
 		}
+		if m.openJID == "" { // show which chat that would be before opening it, which marks it as read
+			m.focusOn, m.cfg.ShowList = "list", true
+		}
 	case "h", "left":
 		m.focusOn, m.cfg.ShowList = "list", true
 	case " ":
@@ -309,6 +312,10 @@ func (m *model) keyNormal(s string) tea.Cmd {
 		var cmd tea.Cmd
 		if list {
 			cmd = m.openChat(m.selJID)
+		}
+		if m.openJID == "" {
+			m.status = "open a chat first"
+			return nil
 		}
 		m.mode, m.focusOn, m.status = "INSERT", "chat", ""
 		return cmd
