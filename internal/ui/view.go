@@ -34,9 +34,16 @@ func (m *model) fit(s string, w int, bg string) string {
 	}
 	sw := ansi.StringWidthWc(s)
 	if sw > w {
-		// a wide character on the cut leaves the result one cell short: pad that too
-		s = ansi.TruncateWc(s, w, "…")
-		sw = ansi.StringWidthWc(s)
+		// a wide character on the cut leaves the result one cell short: pad that too. Some mixes
+		// of combining characters come out wider than asked, so cut further until it fits.
+		full := s
+		for n := w; sw > w && n >= 0; n-- {
+			s = ansi.TruncateWc(full, n, "…")
+			sw = ansi.StringWidthWc(s)
+		}
+		if sw > w {
+			s, sw = "", 0
+		}
 	}
 	return s + m.sty("", bg).Render(strings.Repeat(" ", w-sw))
 }
