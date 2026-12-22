@@ -251,10 +251,11 @@ func (h *host) ask(name string) int {
 		m.Args = append(m.Args, raw)
 	}
 	h.funcs = append(h.funcs, added...)
+	h.clock.pause() // waiting for the app is not the plugin's fault
 	if err := h.conn.Write(m); err != nil {
+		h.clock.resume()
 		l.RaiseError("vimsapp.%s: %v", name, err)
 	}
-	h.clock.pause() // waiting for the app is not the plugin's fault
 	a := <-h.answers
 	h.clock.resume()
 	if a.ID != m.ID {

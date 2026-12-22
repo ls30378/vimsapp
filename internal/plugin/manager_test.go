@@ -232,6 +232,7 @@ func TestTimeLimitAndBugs(t *testing.T) {
 	f.limit = 300 * time.Millisecond
 	f.start("late", `vimsapp.hang()`)
 	f.until("the limit", f.failed("late", "didn't finish within"))
+	f.limit = callLimit
 	f.start("odd", `print(pcall(function() vimsapp.bug() end)) print("end")`)
 	f.until("end", f.logged("odd", "> end"))
 	if !f.logged("odd", "bug in vimsapp, in bug: oops")() {

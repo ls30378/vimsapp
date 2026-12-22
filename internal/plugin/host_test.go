@@ -265,6 +265,12 @@ func TestWaitingForTheAppIsNotCounted(t *testing.T) {
 	}
 }
 
+func TestHalfALineIsTheEnd(t *testing.T) {
+	if _, err := NewConn(strings.NewReader(`{"type":"lo`), nil).Read(); err != io.EOF {
+		t.Fatal(err)
+	}
+}
+
 func TestPluginEndsWithTheApp(t *testing.T) {
 	t.Parallel()
 	p := start(t)

@@ -62,6 +62,9 @@ type Ref struct {
 	fn       int
 }
 
+// Instance is the run the function belongs to, as in Status.
+func (r Ref) Instance() int64 { return r.instance }
+
 func (c Call) Ref(f FnRef) Ref { return Ref{Plugin: c.Plugin, instance: c.instance, fn: f.Fn} }
 
 // Decode reads the arguments into the pointers in to. Missing ones keep their value.
