@@ -39,10 +39,52 @@ type File struct {
 	MIME string
 }
 
+// Paths reports whether pasted text is one or more dropped files, and which. Terminals put
+// spaces or line breaks between several. If any part doesn't exist, all of it is text. Folders
+// among the files are included, for Check to refuse: their paths must not land in the message.
+func Paths(pasted string) ([]string, bool) {
+	if p, ok := Path(pasted); ok { // as one first: a name may contain anything
+		return []string{p}, true
+	}
+	var paths []string
+	files := false
+	rest := strings.TrimLeft(pasted, " \r\n")
+	for rest != "" {
+		if !startsPath(rest) {
+			return nil, false
+		}
+		// a file ends where the next one starts; other spaces belong to its name
+		end := 1
+		for end < len(rest) && (!strings.ContainsRune(" \r\n", rune(rest[end-1])) || !startsPath(rest[end:])) {
+			end++
+		}
+		path, st := find(rest[:end])
+		if st == nil {
+			return nil, false
+		}
+		files = files || st.Mode().IsRegular()
+		paths = append(paths, path)
+		rest = strings.TrimLeft(rest[end:], " \r\n")
+	}
+	return paths, files
+}
+
+// startsPath reports whether s begins as terminals write a dropped file.
+func startsPath(s string) bool {
+	return strings.HasPrefix(s, "/") || strings.HasPrefix(s, "'/") || strings.HasPrefix(s, `"/`) || strings.HasPrefix(s, "file:/")
+}
+
 // Path reports whether pasted text is a dropped file, and which. Terminals have no drop event:
 // they paste the file's path, plain (Alacritty), quoted, backslash-escaped or as a file:// link.
 // Only the absolute path of an existing regular file counts, so ordinary text stays text.
 func Path(pasted string) (string, bool) {
+	p, st := find(pasted)
+	return p, st != nil && st.Mode().IsRegular()
+}
+
+// find is the path that pasted text stands for, in any of those forms, and what is there: a
+// file if one of the forms is one. It is nil if nothing is.
+func find(pasted string) (path string, there os.FileInfo) {
 	s := strings.TrimRight(pasted, " \r\n")
 	tries := []string{strings.TrimSuffix(pasted, " "), s} // as it is first: a name may contain anything
 	if n := len(s); n > 2 && (s[0] == '\'' || s[0] == '"') && s[n-1] == s[0] {
@@ -57,11 +99,14 @@ func Path(pasted string) (string, bool) {
 		if !filepath.IsAbs(p) {
 			continue
 		}
-		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
-			return p, true
+		if st, err := os.Stat(p); err == nil && (there == nil || st.Mode().IsRegular()) {
+			path, there = p, st
+			if st.Mode().IsRegular() {
+				break
+			}
 		}
 	}
-	return "", false
+	return path, there
 }
 
 // unescape removes shell backslashes: "my\ file" is "my file".

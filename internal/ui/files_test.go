@@ -422,3 +422,45 @@ func TestNoAnswerIsNotAFailure(t *testing.T) {
 		}
 	})
 }
+
+func TestSeveralFilesDroppedAtOnce(t *testing.T) {
+	m, out, _ := filesModel(t)
+	m.openChat(ana)
+	dir := t.TempDir()
+	var paths []string
+	for _, n := range []string{"a.pdf", "empty.pdf", "my b.pdf"} {
+		p := filepath.Join(dir, n)
+		data := "text"
+		if n == "empty.pdf" {
+			data = ""
+		}
+		if err := os.WriteFile(p, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, "'"+p+"'")
+	}
+	paste := func(s string) { m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s), Paste: true}) }
+	paste(strings.Join(paths, " "))
+	if names(m) != "a.pdf,my b.pdf" || len(m.draft) != 0 || !strings.Contains(m.status, "empty.pdf is empty") {
+		t.Fatalf("files %q, draft %q, status %q", names(m), string(m.draft), m.status)
+	}
+	typeText(m, "look")
+	press(m, "enter")
+	m.Update(sent(ana, "1"))
+	want(t, out, ana+" a.pdf look", ana+" my b.pdf")
+
+	press(m, "esc", "h") // in NORMAL, over the list, with a folder
+	paste(paths[0] + " '" + dir + "' " + paths[2])
+	if names(m) != "a.pdf,my b.pdf" || len(m.draft) != 0 || m.mode != "INSERT" || !strings.Contains(m.status, "is not a file") {
+		t.Fatalf("files %q, draft %q, mode %s, status %q", names(m), string(m.draft), m.mode, m.status)
+	}
+	press(m, "backspace", "backspace")
+	paste(paths[1] + " " + paths[1])
+	if len(m.files) != 0 || len(m.draft) != 0 || !strings.Contains(m.status, "is empty") {
+		t.Fatalf("all refused: files %q, draft %q, status %q", names(m), string(m.draft), m.status)
+	}
+	paste(paths[0] + " and " + paths[2])
+	if len(m.files) != 0 || !strings.Contains(string(m.draft), " and ") {
+		t.Fatalf("text stays text: files %q, draft %q", names(m), string(m.draft))
+	}
+}

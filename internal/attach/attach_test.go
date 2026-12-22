@@ -3,6 +3,7 @@ package attach
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -108,6 +109,54 @@ func TestCheckRefuses(t *testing.T) {
 	for path, want := range cases {
 		if _, err := Check(path); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", path, err, want)
+		}
+	}
+}
+
+func TestPathsFindsEveryDroppedFile(t *testing.T) {
+	dir := t.TempDir()
+	a := write(t, dir, "a.jpg", "x")
+	spaced := write(t, dir, "my holiday (1).jpg", "x")
+	quote := write(t, dir, "ana's žurka 😂.txt", "x")
+	esc := strings.NewReplacer(" ", `\ `, "(", `\(`, ")", `\)`, "'", `\'`).Replace
+	url := func(p string) string { return "file://" + strings.ReplaceAll(p, " ", "%20") }
+	sh := func(p string) string { return "'" + strings.ReplaceAll(p, "'", `'\''`) + "'" }
+	all := []string{a, spaced, quote}
+	for _, pasted := range []string{
+		a + " " + spaced + " " + quote + " ",
+		sh(a) + " " + sh(spaced) + " " + sh(quote) + " ",
+		`"` + a + `" "` + spaced + `" "` + quote + `"`,
+		esc(a) + " " + esc(spaced) + " " + esc(quote),
+		url(a) + "\r\n" + url(spaced) + "\r\n" + url(quote) + "\r\n",
+		a + "\n" + spaced + "\n" + quote,
+		sh(a) + " " + spaced + "\n" + esc(quote), // mixed
+	} {
+		if got, ok := Paths(pasted); !ok || !slices.Equal(got, all) {
+			t.Errorf("%q: got %q %v", pasted, got, ok)
+		}
+	}
+	if got, ok := Paths(sh(a) + " " + sh(dir) + " " + sh(quote)); !ok || !slices.Equal(got, []string{a, dir, quote}) {
+		t.Errorf("a folder among them: %q %v", got, ok)
+	}
+	if got, ok := Paths(spaced + " "); !ok || !slices.Equal(got, []string{spaced}) {
+		t.Errorf("one file: %q %v", got, ok)
+	}
+	if got, ok := Paths(strings.Repeat(sh(spaced)+" ", 500)); !ok || len(got) != 500 {
+		t.Errorf("many files: %d %v", len(got), ok)
+	}
+}
+
+func TestPathsLeavesTextAlone(t *testing.T) {
+	dir := t.TempDir()
+	a, b := write(t, dir, "a.jpg", "x"), write(t, dir, "b.jpg", "x")
+	for _, pasted := range []string{
+		"", " ", "\n", "'", "hello there", "/", "/ /", "see " + a + " " + b, a + " and " + b, a + " " + b + " thanks",
+		dir + " " + dir, a + " " + dir + "/missing.jpg", a + ", " + b, a + " https://example.com/b.jpg",
+		"/" + strings.Repeat("word ", 20000), "/" + strings.Repeat("x", 50000), a + " /" + strings.Repeat("ž ", 9000),
+		strings.Repeat("/ ", 20000), strings.Repeat("'/ ", 20000),
+	} {
+		if got, ok := Paths(pasted); ok {
+			t.Errorf("%.60q was taken for the files %q", pasted, got)
 		}
 	}
 }

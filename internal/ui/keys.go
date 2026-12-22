@@ -24,8 +24,8 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		return cmd
 	}
 	if k.Paste && (m.mode == "NORMAL" || m.mode == "INSERT") {
-		if path, ok := attach.Path(string(k.Runes)); ok {
-			return m.attachFile(path)
+		if paths, ok := attach.Paths(string(k.Runes)); ok {
+			return m.attachFiles(paths)
 		}
 	}
 	switch m.mode {

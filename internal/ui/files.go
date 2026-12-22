@@ -19,23 +19,33 @@ type outFile struct {
 	caption string
 }
 
-// attachFile adds a dropped file to the open chat's message; Enter sends it.
-func (m *model) attachFile(path string) tea.Cmd {
+// attachFiles adds dropped files to the open chat's message; Enter sends them. If some can't be
+// sent, the others are still added.
+func (m *model) attachFiles(paths []string) tea.Cmd {
 	if m.openJID == "" {
 		m.status = "open a chat first, then drop the file"
 		return nil
 	}
-	f, err := attach.Check(path)
-	if err != nil {
-		m.status = "can't attach: " + text.CleanLine(err.Error())
+	var files []attach.File
+	refused := ""
+	for _, path := range paths {
+		f, err := attach.Check(path)
+		if err == nil {
+			files = append(files, f)
+		} else if refused == "" {
+			refused = "can't attach: " + text.CleanLine(err.Error())
+		}
+	}
+	if len(files) == 0 {
+		m.status = refused
 		return nil
 	}
 	var cmd tea.Cmd
 	if m.focusOn != "chat" {
 		cmd = m.openChat(m.openJID) // the chat named on the input box, not the one selected in the list
 	}
-	m.files = append(m.files, f)
-	m.mode, m.status, m.help = "INSERT", "", false
+	m.files = append(m.files, files...)
+	m.mode, m.status, m.help = "INSERT", refused, false
 	return cmd
 }
 

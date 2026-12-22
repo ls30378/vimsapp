@@ -74,7 +74,7 @@ vimsapp used to be called wa-tui. On first start it moves `~/.local/share/wa-tui
 | `i` | write a message, `Enter` sends, `Esc` back to NORMAL, `Ctrl-w` / `Ctrl-u` delete word / everything |
 | `Alt-Enter` or `Ctrl-j` (INSERT) | new line; the input grows to 4 lines, then scrolls |
 | `:` + 2 letters (INSERT) | emoji suggestions, like WhatsApp: `Tab`/`→`/`Ctrl-n` next, `Shift-Tab`/`←`/`Ctrl-p` previous, `Enter` insert, `Esc` close. A full code like `:thumbsup:` is replaced as you type the closing `:`. While the row is open, Enter picks an emoji; to send a message ending in a word like `:ok`, press Esc first |
-| drop a file, or paste its full path | attach it to the message, `Enter` sends |
+| drop files, or paste their full paths | attach them to the message, `Enter` sends |
 | `/` | search chats |
 | `Space e` | show / hide chat list |
 | `Space i` | show / hide info panel |
@@ -101,7 +101,7 @@ Your messages show `✓` once sent, `✓✓` when delivered and a coloured `✓�
 
 ## Sending photos, videos and files
 
-Open a chat and drop a file on the terminal, or paste its full path. It shows above the message, and nothing is sent until you press `Enter`. You can add several files, one at a time; `Backspace` in an empty message removes the last one.
+Open a chat and drop one or more files on the terminal, or paste their full paths. They show above the message, and nothing is sent until you press `Enter`. You can add more files the same way; `Backspace` in an empty message removes the last one.
 
 | File | Sent as |
 |---|---|
