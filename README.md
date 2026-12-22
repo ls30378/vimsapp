@@ -39,7 +39,7 @@ After linking, the phone sends recent history; chats fill in as it arrives.
 
 ## Your data
 
-vimsapp stores your data only on your computer, and connects only to WhatsApp. The session, message cache and log are in `~/.local/share/vimsapp/`, the settings in `~/.config/vimsapp/config.json`. **The session file gives access to your account, and the cache holds your messages unencrypted**, so don't share that folder. Only your user can open it. To unlink, remove the device on the phone and delete the folder.
+vimsapp stores your data only on your computer, and connects only to WhatsApp. The session, message cache and log are in `~/.local/share/vimsapp/`, the settings in `~/.config/vimsapp/config.json`. **The session file gives access to your account, and the cache holds your messages unencrypted**, so don't share that folder. Only your user can open it. Only one vimsapp can use it at a time: a second one says so and ends. To unlink, remove the device on the phone and delete the folder.
 
 vimsapp used to be called wa-tui. On first start it moves `~/.local/share/wa-tui` and `~/.config/wa-tui` to the new names, so the linked session, chats and settings carry over.
 

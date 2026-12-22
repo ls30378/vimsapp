@@ -70,9 +70,17 @@ func run() error {
 	if err := os.Chmod(*dataDir, 0o700); err != nil {
 		return err
 	}
+	unlock, warning, err := lockData(*dataDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	logger, err := whatsapp.NewFileLogger(filepath.Join(*dataDir, "vimsapp.log"))
 	if err != nil {
 		return err
+	}
+	if warning != "" {
+		logger.Warnf("%s", warning)
 	}
 	cfg, err := theme.LoadConfig()
 	if err != nil {
@@ -120,6 +128,9 @@ func run() error {
 	}
 	p = tea.NewProgram(model, tea.WithAltScreen(), tea.WithReportFocus())
 	wa.SetSender(p.Send)
+	if warning != "" {
+		go p.Send(whatsapp.StatusMsg(warning)) // waits until the program runs
+	}
 	hangup := make(chan os.Signal, 1)
 	signal.Notify(hangup, syscall.SIGHUP)
 	go func() { // the terminal was closed: end as usual, so that plugins and their programs end too
