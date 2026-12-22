@@ -372,3 +372,34 @@ func testApp(dir string) {
 	}
 	select {}
 }
+
+func TestAskReturnsText(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.start("p", `vimsapp.fn(function(s) return s .. "!", "second" end)
+		vimsapp.fn(function() return {1} end)
+		vimsapp.fn(function() error("oh no") end)
+		vimsapp.fn(function() vimsapp.hang() end)`)
+	f.waitFns(4)
+	for i, want := range []string{"hi\n!", ""} {
+		if s, err := f.Ask(t.Context(), f.fns[i], "hi\n"); err != nil || s != want {
+			t.Fatalf("%d: %q %v", i, s, err)
+		}
+	}
+	if _, err := f.Ask(t.Context(), f.fns[2]); err == nil || err.Error() != "failed" {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	for _, want := range []string{"took too long", "is busy"} { // the second can't even start
+		if _, err := f.Ask(ctx, f.fns[3]); err == nil || err.Error() != want {
+			t.Fatalf("%v, want %s", err, want)
+		}
+	}
+	ended := make(chan error)
+	go func() { _, err := f.Ask(t.Context(), f.fns[0], "x"); ended <- err }()
+	f.Stop("p")
+	if err := <-ended; err == nil {
+		t.Fatal("it has stopped")
+	}
+}

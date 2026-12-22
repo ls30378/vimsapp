@@ -80,6 +80,7 @@ type job struct {
 	msg    Message
 	action *Action
 	done   chan struct{} // closed when it is finished, if not nil
+	result chan Message  // gets how it ended, if not nil; needs room for it
 }
 
 // NewManager makes a manager whose plugins can use funcs. exe is this program.
@@ -155,15 +156,23 @@ func (m *Manager) Close() {
 // Invoke calls a function the plugin gave to the app. It doesn't wait for it to finish. action
 // is what the user did to cause this, or nil.
 func (m *Manager) Invoke(f Ref, action *Action, args ...any) error {
+	msg, err := callMsg(f, args)
+	if err != nil {
+		return err
+	}
+	return m.queue(f, job{msg: msg, action: action})
+}
+
+func callMsg(f Ref, args []any) (Message, error) {
 	msg := Message{Type: "call", Fn: f.fn}
 	for _, a := range args {
 		b, err := json.Marshal(a)
 		if err != nil {
-			return err
+			return msg, err
 		}
 		msg.Args = append(msg.Args, b)
 	}
-	return m.queue(f, job{msg: msg, action: action})
+	return msg, nil
 }
 
 func (m *Manager) queue(f Ref, j job) error {
@@ -186,25 +195,40 @@ func (m *Manager) InvokeDone(f Ref) (<-chan struct{}, error) {
 	return j.done, m.queue(f, j)
 }
 
-// InvokeAndWait calls a function without arguments before all that is waiting. It returns when
-// that is finished, the plugin has ended, or ctx is done.
-func (m *Manager) InvokeAndWait(ctx context.Context, f Ref) {
+// Ask calls a function before all that is waiting, and returns the text it returned, or "".
+// It gives up when the plugin ends or ctx is done; the function may still run then.
+func (m *Manager) Ask(ctx context.Context, f Ref, args ...any) (string, error) {
+	msg, err := callMsg(f, args)
+	if err != nil {
+		return "", err
+	}
 	r := m.find(f)
 	if r == nil {
-		return
+		return "", errors.New("is not running")
 	}
-	j := job{msg: Message{Type: "call", Fn: f.fn}, done: make(chan struct{})}
+	j := job{msg: msg, result: make(chan Message, 1)}
 	select {
 	case r.urgent <- j:
 	case <-r.done:
-		return
+		return "", errors.New("stopped")
 	case <-ctx.Done():
-		return
+		return "", errors.New("is busy")
 	}
 	select {
-	case <-j.done:
+	case res := <-j.result:
+		if res.Error != "" {
+			return "", errors.New("failed")
+		}
+		if len(res.Args) == 0 {
+			return "", nil
+		}
+		var s string
+		err := json.Unmarshal(res.Args[0], &s)
+		return s, err
 	case <-r.done:
+		return "", errors.New("stopped")
 	case <-ctx.Done():
+		return "", errors.New("took too long")
 	}
 }
 
@@ -372,10 +396,14 @@ func (r *running) serve() (err error) {
 			case j = <-r.jobs:
 			}
 		}
-		luaErr, err := r.do(conn, msgs, &readErr, l, j)
+		res, err := r.do(conn, msgs, &readErr, l, j)
 		if j.done != nil {
 			close(j.done)
 		}
+		if j.result != nil && err == nil {
+			j.result <- res
+		}
+		luaErr := res.Error
 		switch {
 		case err != nil:
 			return err
@@ -392,9 +420,9 @@ func (r *running) serve() (err error) {
 	}
 }
 
-// do sends one job and answers what the plugin asks until it is finished. luaErr is a mistake
-// in the plugin's code; err means the process can't go on.
-func (r *running) do(conn *Conn, msgs <-chan Message, readErr *error, l *limiter, j job) (luaErr string, err error) {
+// do sends one job and answers what the plugin asks until it is finished. An Error in res
+// is a mistake in the plugin's code; err means the process can't go on.
+func (r *running) do(conn *Conn, msgs <-chan Message, readErr *error, l *limiter, j job) (res Message, err error) {
 	ctx, cancel := context.WithTimeout(r.ctx, r.m.limit)
 	defer cancel()
 	late := func() error {
@@ -406,26 +434,26 @@ func (r *running) do(conn *Conn, msgs <-chan Message, readErr *error, l *limiter
 	j.msg.ID = 1
 	if err := conn.Write(j.msg); err != nil {
 		if errors.Is(err, errTooLong) {
-			return err.Error(), nil
+			return Message{Error: err.Error()}, nil
 		}
-		return "", io.EOF // the process is gone; its exit says why
+		return res, io.EOF // the process is gone; its exit says why
 	}
 	for {
 		var m Message
 		select {
 		case <-ctx.Done():
-			return "", late()
+			return res, late()
 		case got, ok := <-msgs:
 			if !ok {
-				return "", *readErr
+				return res, *readErr
 			}
 			m = got
 		}
 		if m.Type == "result" {
-			return m.Error, nil
+			return m, nil
 		}
 		if l.wait(ctx) != nil {
-			return "", late()
+			return res, late()
 		}
 		switch m.Type {
 		case "log":
@@ -433,7 +461,7 @@ func (r *running) do(conn *Conn, msgs <-chan Message, readErr *error, l *limiter
 		case "ask":
 			a := r.answer(ctx, Call{Plugin: r.p.Name, Action: j.action, Args: m.Args, instance: r.id}, m.Name)
 			if ctx.Err() != nil {
-				return "", late()
+				return res, late()
 			}
 			a.Type, a.ID = "answer", m.ID
 			err := conn.Write(a)
@@ -441,10 +469,10 @@ func (r *running) do(conn *Conn, msgs <-chan Message, readErr *error, l *limiter
 				err = conn.Write(Message{Type: "answer", ID: m.ID, Error: err.Error()})
 			}
 			if err != nil {
-				return "", io.EOF
+				return res, io.EOF
 			}
 		default:
-			return "", fmt.Errorf("sent an unexpected %q", m.Type)
+			return res, fmt.Errorf("sent an unexpected %q", m.Type)
 		}
 	}
 }

@@ -42,6 +42,13 @@ type plugins struct {
 	ticking   bool          // a pluginTickMsg is on its way
 	ended     chan struct{} // closed when the interface has ended
 
+	asking   *draftAsk // a draft plugins are looking at, or nil
+	checked  draftText
+	changed  map[string]draftChange // drafts plugins wrote some of, by chat
+	marks    map[string]pluginMark  // highlights in the chat markChat, by message ID
+	markChat string
+	next     tea.Cmd // what a function a plugin just used wants done
+
 	rows    []command            // of the command list, as they were when ":" was pressed: a plugin
 	subRows []command            // must not move them while the user chooses. subRows follow ":plugin"
 	busy    map[string]bool      // being turned on or off
@@ -89,7 +96,7 @@ func (m *model) enablePlugins(exe, dir string, send func(tea.Msg)) (func(), erro
 		return nil, err // no plugin runs: what the user allowed is unknown
 	}
 	p := &plugins{dir: filepath.Join(dir, "plugins"), grants: grants, told: map[string]int64{}, busy: map[string]bool{}, said: map[string]time.Time{},
-		status: map[string]pluginStatus{}, ended: make(chan struct{})}
+		status: map[string]pluginStatus{}, changed: map[string]draftChange{}, ended: make(chan struct{})}
 	// onUI makes a function that plugins can ask for out of one that needs the model
 	onUI := func(do func(plugin.Call) (any, error)) plugin.Func {
 		return plugin.Func{Perm: plugin.Free, Do: func(ctx context.Context, c plugin.Call) (any, error) {
@@ -105,16 +112,23 @@ func (m *model) enablePlugins(exe, dir string, send func(tea.Msg)) (func(), erro
 			}
 		}}
 	}
+	need := func(perm string, f plugin.Func) plugin.Func {
+		f.Perm = plugin.Need(perm)
+		return f
+	}
 	on := onUI(func(c plugin.Call) (any, error) { return nil, p.on(c) })
 	on.Perm = eventPerm
 	funcs := map[string]plugin.Func{
-		"on":      on,
-		"every":   onUI(func(c plugin.Call) (any, error) { return p.every(c) }),
-		"cancel":  onUI(func(c plugin.Call) (any, error) { return nil, p.cancel(c) }),
-		"theme":   onUI(func(c plugin.Call) (any, error) { return nil, m.addPluginTheme(c) }),
-		"status":  onUI(func(c plugin.Call) (any, error) { return nil, p.setPluginStatus(c) }),
-		"command": onUI(func(c plugin.Call) (any, error) { return nil, m.addPluginFunc(c, &p.cmds, m.commandFree) }),
-		"key":     onUI(func(c plugin.Call) (any, error) { return nil, m.addPluginFunc(c, &p.keys, m.keyFree) }),
+		"on":        on,
+		"every":     onUI(func(c plugin.Call) (any, error) { return p.every(c) }),
+		"cancel":    onUI(func(c plugin.Call) (any, error) { return nil, p.cancel(c) }),
+		"theme":     onUI(func(c plugin.Call) (any, error) { return nil, m.addPluginTheme(c) }),
+		"status":    onUI(func(c plugin.Call) (any, error) { return nil, p.setPluginStatus(c) }),
+		"highlight": need(readPerm, onUI(func(c plugin.Call) (any, error) { return nil, m.highlight(c) })),
+		"messages":  need(readPerm, onUI(m.pluginMessages)),
+		"send":      need(sendPerm, onUI(func(c plugin.Call) (any, error) { return nil, m.pluginSend(c) })),
+		"command":   onUI(func(c plugin.Call) (any, error) { return nil, m.addPluginFunc(c, &p.cmds, m.commandFree) }),
+		"key":       onUI(func(c plugin.Call) (any, error) { return nil, m.addPluginFunc(c, &p.keys, m.keyFree) }),
 		"say": onUI(func(c plugin.Call) (any, error) {
 			var v any
 			if err := c.Decode(&v); err != nil {
@@ -205,6 +219,7 @@ func (m *model) updatePlugins(msg tea.Msg) tea.Cmd {
 		p.keys = slices.DeleteFunc(p.keys, func(f pluginFunc) bool { return !live(f.ref) })
 		p.events = slices.DeleteFunc(p.events, func(e pluginEvent) bool { return !live(e.ref) })
 		p.timers = slices.DeleteFunc(p.timers, func(t pluginTimer) bool { return !live(t.ref) })
+		maps.DeleteFunc(p.marks, func(_ string, k pluginMark) bool { return !live(k.ref) })
 		maps.DeleteFunc(p.status, func(_ string, s pluginStatus) bool { return !live(s.ref) })
 		m.dropPluginThemes(live)
 		for _, n := range p.names() {
@@ -223,10 +238,15 @@ func (m *model) updatePlugins(msg tea.Msg) tea.Cmd {
 		}
 		v, err := msg.do()
 		msg.reply <- pluginReply{v, err}
+		cmd := p.next
+		p.next = nil
 		if len(p.timers) > 0 && !p.ticking {
 			p.ticking = true
-			return pluginTick()
+			return tea.Batch(cmd, pluginTick())
 		}
+		return cmd
+	case draftCheckedMsg:
+		return m.draftChecked(msg)
 	case pluginTickMsg:
 		p.tick(time.Now())
 		if p.ticking = len(p.timers) > 0; p.ticking {

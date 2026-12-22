@@ -17,7 +17,8 @@ import (
 //
 //	app -> plugin  load    Files: the plugin's Lua files; runs init.lua
 //	app -> plugin  call    Fn: a function the plugin passed in an ask; Args
-//	plugin -> app  result  ends a load or call with the same ID; Error if it failed
+//	plugin -> app  result  ends a load or call with the same ID; Error if it failed. Args holds
+//	                       what the function returned, if that is a text
 //	plugin -> app  ask     Name: an API function such as "status.set"; Args
 //	app -> plugin  answer  to the ask with the same ID; Args holds the results, or Error
 //	plugin -> app  log     Name: the text

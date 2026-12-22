@@ -74,7 +74,7 @@ func Find(dir string) (good map[string]*Plugin, bad map[string]error) {
 
 // fixed are the permissions without a value, in the words the user is asked with.
 var fixed = map[string]string{
-	"messages.read": "read your chats, including new messages",
+	"messages.read": "read your chats, new messages and what you write, and suggest changes before you send it",
 	"messages.send": "send messages in the open chat when you press a key or run a command",
 	"profile.about": "read and change your WhatsApp About text, which your contacts can see",
 	"media.read":    "see what music or video is playing on this computer",

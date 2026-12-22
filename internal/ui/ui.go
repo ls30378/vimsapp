@@ -306,6 +306,7 @@ func (m *model) switchDraft(jid string) {
 	if jid == m.openJID {
 		return
 	}
+	m.leaveChat()
 	m.park(m.openJID, string(m.draft))
 	m.emoMatches, m.emoClosed, m.emoSel, m.emoQuery = nil, -1, 0, ""
 	m.draft = []rune(m.unsent[jid])
@@ -436,6 +437,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.chat(m.openJID) == nil && len(m.chats) > 0 {
 			m.switchDraft(m.chats[0].JID)
 			m.openJID = m.chats[0].JID
+			m.pluginEvent(evChatOpened, m.chats[0], nil)
 		}
 		if m.selJID == "" {
 			m.selJID = m.openJID
@@ -452,7 +454,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notifyWarn = true
 			m.status = "notifications: " + text.CleanLine(msg.err.Error()) + " · ringing the bell instead"
 		}
-	case pluginsStartMsg, pluginsChangedMsg, pluginDoneMsg, pluginCallMsg, pluginTickMsg:
+	case pluginsStartMsg, pluginsChangedMsg, pluginDoneMsg, pluginCallMsg, pluginTickMsg, draftCheckedMsg:
 		return m, m.updatePlugins(msg)
 	case tea.FocusMsg:
 		m.blurred = false
@@ -486,7 +488,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.Members = msg.Members
 		}
 	case tea.KeyMsg:
-		return m, m.key(msg)
+		cmd := m.key(msg)
+		m.draftEdited()
+		return m, cmd
 	}
 	return m, nil
 }

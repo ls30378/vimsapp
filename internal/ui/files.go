@@ -92,6 +92,10 @@ func (m *model) quit() tea.Cmd {
 		m.status = fmt.Sprintf("still sending files (%d to go) · :q! quits anyway", n)
 		return nil
 	}
+	if m.plug != nil && m.plug.asking != nil {
+		m.status = "plugins are still looking at your text · :q! quits without sending it"
+		return nil
+	}
 	return tea.Quit
 }
 
@@ -136,6 +140,9 @@ func (m *model) giveBack(chat, typed string, files []attach.File, err error) {
 		}
 		m.status = "send to " + name + " failed: " + reason + " · " + what + " kept in that chat"
 		return
+	}
+	if m.plug != nil {
+		m.plug.asking = nil // the text in the input is about to be another one
 	}
 	// put it back in front of anything typed since, where it can be seen
 	typing := len(m.draft)+len(m.files) > 0 && m.mode == "INSERT"

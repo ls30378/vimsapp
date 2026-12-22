@@ -55,11 +55,13 @@ func (m *model) keyInsert(k tea.KeyMsg, s string) tea.Cmd {
 		if m.openJID == "" || (text == "" && len(m.files) == 0) {
 			return nil
 		}
-		if len(m.files) > 0 {
-			return m.sendFiles(text)
+		if !m.seen() {
+			return nil
 		}
-		m.draft, m.scroll, m.status, m.emoMatches, m.emoClosed = nil, 0, "sending…", nil, -1
-		return m.wa.Send(m.openJID, text)
+		if cmd, wait := m.askPlugins(text); wait {
+			return cmd
+		}
+		return m.sendDraft(text)
 	case "alt+enter", "ctrl+j": // ctrl+j too: window managers often take Alt-Enter
 		m.draft = append(m.draft, '\n')
 	case "backspace":
@@ -94,6 +96,18 @@ func (m *model) keyInsert(k tea.KeyMsg, s string) tea.Cmd {
 	}
 	m.updateEmoji()
 	return nil
+}
+
+// sendDraft sends the text, which is the draft without the space around it, and the files.
+func (m *model) sendDraft(text string) tea.Cmd {
+	if m.plug != nil {
+		delete(m.plug.changed, m.openJID)
+	}
+	if len(m.files) > 0 {
+		return m.sendFiles(text)
+	}
+	m.draft, m.scroll, m.status, m.emoMatches, m.emoClosed = nil, 0, "sending…", nil, -1
+	return m.wa.Send(m.openJID, text)
 }
 
 func (m *model) keyPrompt(k tea.KeyMsg, s string) tea.Cmd {

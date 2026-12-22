@@ -79,11 +79,21 @@ func (m *model) inputRows() []string {
 	if m.mode == "COMMAND" || m.mode == "SEARCH" {
 		return []string{""} // one row; inputLine draws it
 	}
-	rows := wrapDraft(text.Clean(string(m.draft)), m.w-4-2-1) // borders and padding, prompt, cursor
-	if len(rows) > maxInputRows {
-		rows = rows[len(rows)-maxInputRows:]
+	rows := m.draftRows()
+	return rows[max(0, len(rows)-m.inputLimit()):]
+}
+
+func (m *model) draftRows() []string {
+	return wrapDraft(text.Clean(string(m.draft)), m.w-4-2-1) // borders and padding, prompt, cursor
+}
+
+// inputLimit is maxInputRows, or most of the window for a text the user has to check because a
+// plugin wrote some of it.
+func (m *model) inputLimit() int {
+	if m.changedBy() == "" {
+		return maxInputRows
 	}
-	return rows
+	return max(maxInputRows, m.h-7-m.chipRows())
 }
 
 // wrapDraft breaks s into rows of at most w cells, at spaces where it can. Unlike the wrapping
@@ -472,12 +482,13 @@ func (m *model) logMsg(msg store.Msg, grouped bool, w int) []string {
 	mark := ticks(msg.Status)
 	head := m.sty(t.Dim, t.Bg).Render(" "+msg.TS.Format("15:04")+" ") + m.sty(m.tickColor(msg.Status), t.Bg).Render(mark) +
 		m.sty(color, t.Bg).Render(strings.Repeat(" ", max(0, nickW-ansi.StringWidthWc(mark)-ansi.StringWidthWc(who)))+who) + m.sty("", t.Bg).Render(" ") + bar
+	color = m.textColor(msg)
 	var lines []string
 	for i, part := range wrap(msg.Text, max(10, w-2-5-1-nickW-3)) {
 		if i > 0 {
 			head = indent + bar
 		}
-		lines = append(lines, head+m.sty(t.Fg, t.Bg).Render(part))
+		lines = append(lines, head+m.sty(color, t.Bg).Render(part))
 	}
 	return lines
 }
@@ -516,13 +527,14 @@ func (m *model) bubble(msg store.Msg, named bool, w int) []string {
 	if named {
 		lines = append(lines, left+m.sty(m.nick(msg.SenderName), t.Bg).Bold(true).Render(cut(msg.SenderName, room)))
 	}
+	color := m.textColor(msg)
 	for i, row := range rows {
 		gap, meta := width-ansi.StringWidthWc(row), ""
 		if i == len(rows)-1 {
 			gap -= metaW
 			meta = m.sty(t.Dim, bg).Render(at) + m.sty(m.tickColor(msg.Status), bg).Render(mark)
 		}
-		lines = append(lines, left+m.sty(t.Fg, bg).Render(" "+row+strings.Repeat(" ", max(0, gap)))+meta+m.sty("", bg).Render(" "))
+		lines = append(lines, left+m.sty(color, bg).Render(" "+row+strings.Repeat(" ", max(0, gap)))+meta+m.sty("", bg).Render(" "))
 	}
 	return lines
 }
@@ -660,6 +672,9 @@ func (m *model) inputBox() string {
 	title, hint, color := "Message", "i write · : commands · ? keys", t.Border
 	if c := m.openChatPtr(); c != nil {
 		title = "Message to " + c.Name
+	}
+	if by := m.changedBy(); by != "" {
+		title = "Changed by the plugin " + by + " · " + title
 	}
 	switch m.mode {
 	case "INSERT":

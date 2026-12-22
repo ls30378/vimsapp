@@ -18,6 +18,7 @@ const (
 	evStarted    = "started"     // the plugin has loaded
 	evChatOpened = "chat_opened" // with the chat, if the plugin may read messages
 	evMessage    = "message"     // a new message came; needs messages.read
+	evDraft      = "draft"       // Enter was pressed: may return another text; needs messages.read
 	evQuitting   = "quitting"    // the plugin is about to end: vimsapp quits, or it is turned off
 
 	readPerm  = "messages.read"
@@ -48,8 +49,8 @@ func eventArgs(c plugin.Call) (name string, fn plugin.FnRef, err error) {
 	if err = c.Decode(&name, &fn); err != nil {
 		return "", fn, err
 	}
-	if !slices.Contains([]string{evStarted, evChatOpened, evMessage, evQuitting}, name) || fn.Fn == 0 {
-		return "", fn, errors.New("needs started, chat_opened, message or quitting, and a function")
+	if !slices.Contains([]string{evStarted, evChatOpened, evMessage, evDraft, evQuitting}, name) || fn.Fn == 0 {
+		return "", fn, errors.New("needs started, chat_opened, message, draft or quitting, and a function")
 	}
 	return name, fn, nil
 }
@@ -57,7 +58,7 @@ func eventArgs(c plugin.Call) (name string, fn plugin.FnRef, err error) {
 // eventPerm is the permission vimsapp.on needs.
 func eventPerm(c plugin.Call) (string, error) {
 	name, _, err := eventArgs(c)
-	if name == evMessage {
+	if name == evMessage || name == evDraft {
 		return readPerm, err
 	}
 	return "", err
@@ -168,13 +169,11 @@ func (m *model) pluginEvent(name string, c *store.Chat, msg *store.Msg) {
 		case !may || c == nil:
 			_ = m.plug.mgr.Invoke(e.ref, nil)
 		default:
-			chat := map[string]any{"id": c.JID, "name": c.Name, "group": c.Group}
-			if msg == nil {
-				_ = m.plug.mgr.Invoke(e.ref, nil, chat)
-				continue
+			arg := chatArg(c)
+			if msg != nil {
+				arg = msgArg(c, msg)
 			}
-			_ = m.plug.mgr.Invoke(e.ref, nil, map[string]any{"chat": chat, "id": msg.ID, "sender": msg.SenderName, "from_me": msg.FromMe,
-				"text": msg.Text, "time": msg.TS.Unix()})
+			_ = m.plug.mgr.Invoke(e.ref, nil, arg)
 		}
 	}
 }
@@ -197,7 +196,7 @@ func (p *plugins) sayGoodbye(refs []plugin.Ref) {
 	defer cancel()
 	var wg sync.WaitGroup
 	for _, r := range refs {
-		wg.Go(func() { p.mgr.InvokeAndWait(ctx, r) })
+		wg.Go(func() { _, _ = p.mgr.Ask(ctx, r) })
 	}
 	wg.Wait()
 }

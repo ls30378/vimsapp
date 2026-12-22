@@ -26,7 +26,8 @@ const (
 	memLimit  = 128 << 20
 	osLimit   = 512 << 20 // enforced by the system, for one operation that takes a lot at once
 	maxStack  = 64 << 20
-	maxLog    = 2000 // bytes of one log line or error
+	maxLog    = 2000    // bytes of one log line or error
+	maxResult = 1 << 16 // bytes of text a function may return
 )
 
 // Command prepares a plugin's process. It gets none of the user's environment.
@@ -87,7 +88,8 @@ func Host(r io.Reader, w io.Writer) error {
 	go func() {
 		for m := range work {
 			res := Message{Type: "result", ID: m.ID}
-			if err := h.run(m); err != nil {
+			var err error
+			if res.Args, err = h.run(m); err != nil {
 				res.Error = short(err.Error())
 			}
 			if err := h.conn.Write(res); err != nil {
@@ -107,7 +109,8 @@ func Host(r io.Reader, w io.Writer) error {
 	}
 }
 
-func (h *host) run(m Message) error {
+// run does a load or call. It returns the text a called function returned; other values are ignored.
+func (h *host) run(m Message) ([]json.RawMessage, error) {
 	// compiling and reading the arguments count too: both can be made slow
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -119,33 +122,44 @@ func (h *host) run(m Message) error {
 	switch m.Type {
 	case "load":
 		if h.files != nil {
-			return errors.New("already loaded")
+			return nil, errors.New("already loaded")
 		}
 		h.files = m.Files
 		var err error
 		if fn, err = h.compile("init.lua"); err != nil {
-			return err
+			return nil, err
 		}
 	case "call":
 		if m.Fn < 1 || m.Fn > len(h.funcs) {
-			return fmt.Errorf("no function %d", m.Fn)
+			return nil, fmt.Errorf("no function %d", m.Fn)
 		}
 		fn = h.funcs[m.Fn-1]
 		for _, raw := range m.Args {
 			v, err := fromJSON(h.l, raw)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			args = append(args, v)
 		}
 	default:
-		return fmt.Errorf("unexpected %q", m.Type)
+		return nil, fmt.Errorf("unexpected %q", m.Type)
 	}
-	err := h.l.CallByParam(lua.P{Fn: fn, Protect: true}, args...)
-	if err != nil && ctx.Err() != nil {
-		return fmt.Errorf("took longer than %s: %w", softLimit, err)
+	if err := h.l.CallByParam(lua.P{Fn: fn, NRet: 1, Protect: true}, args...); err != nil {
+		if ctx.Err() != nil {
+			err = fmt.Errorf("took longer than %s: %w", softLimit, err)
+		}
+		return nil, err
 	}
-	return err
+	s, ok := h.l.Get(-1).(lua.LString)
+	h.l.Pop(1)
+	if !ok || m.Type != "call" {
+		return nil, nil
+	}
+	if len(s) > maxResult {
+		return nil, errors.New("returned too long a text")
+	}
+	raw, err := json.Marshal(string(s))
+	return []json.RawMessage{raw}, err
 }
 
 func (h *host) compile(name string) (*lua.LFunction, error) {
