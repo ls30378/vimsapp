@@ -36,7 +36,7 @@ func dlog(format string, args ...any) {
 	}
 	dbg.Lock()
 	defer dbg.Unlock()
-	fmt.Fprintf(dbg.f, time.Now().Format("15:04:05.000 ")+format+"\n", args...)
+	_, _ = fmt.Fprintf(dbg.f, time.Now().Format("15:04:05.000 ")+format+"\n", args...)
 }
 
 func debugMsg(m *model, msg tea.Msg) {

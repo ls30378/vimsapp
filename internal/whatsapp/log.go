@@ -43,7 +43,7 @@ func NewFileLogger(path string) (waLog.Logger, error) {
 func (l *fileLogger) out(level, msg string, args ...any) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	fmt.Fprintf(l.f, "%s [%s %s] %s\n", time.Now().Format("15:04:05.000"), l.module, level, fmt.Sprintf(msg, args...))
+	_, _ = fmt.Fprintf(l.f, "%s [%s %s] %s\n", time.Now().Format("15:04:05.000"), l.module, level, fmt.Sprintf(msg, args...))
 }
 func (l *fileLogger) Warnf(msg string, args ...any)  { l.out("WARN", msg, args...) }
 func (l *fileLogger) Errorf(msg string, args ...any) { l.out("ERROR", msg, args...) }
