@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/ls30378/vimsapp/internal/text"
@@ -84,6 +85,9 @@ func addStatus(db *sql.DB) error {
 		return err
 	}
 	_, err := db.Exec(`ALTER TABLE messages ADD COLUMN status INTEGER NOT NULL DEFAULT 0`)
+	if err != nil && strings.Contains(err.Error(), "duplicate column") {
+		return nil // another vimsapp starting at the same time was faster
+	}
 	return err
 }
 

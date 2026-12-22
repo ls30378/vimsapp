@@ -69,7 +69,16 @@ func TestAnOldCacheKeepsItsMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Close()
-	for range 2 { // the second time there is nothing left to do
+	errs := make(chan error)
+	for range 4 { // several at once, as when two terminals start vimsapp
+		go func() { _, err := Open(path); errs <- err }()
+	}
+	for range 4 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 { // and with nothing left to do
 		st, err := Open(path)
 		if err != nil {
 			t.Fatal(err)
