@@ -409,8 +409,12 @@ func (m *model) logLines(w, h int) []string {
 		if grouped {
 			who = ""
 		}
-		head := m.sty(t.Dim, t.Bg).Render(" "+msg.TS.Format("15:04")+" ") +
-			m.sty(color, t.Bg).Render(strings.Repeat(" ", max(0, nickW-ansi.StringWidthWc(who)))+who) + m.sty("", t.Bg).Render(" ") + bar
+		mark, markColor := ticks(msg.Status), t.Dim
+		if msg.Status == store.Read {
+			markColor = t.Search
+		}
+		head := m.sty(t.Dim, t.Bg).Render(" "+msg.TS.Format("15:04")+" ") + m.sty(markColor, t.Bg).Render(mark) +
+			m.sty(color, t.Bg).Render(strings.Repeat(" ", max(0, nickW-ansi.StringWidthWc(mark)-ansi.StringWidthWc(who)))+who) + m.sty("", t.Bg).Render(" ") + bar
 		for i, part := range strings.Split(ansi.WrapWc(msg.Text, textW, ""), "\n") {
 			body := m.sty(t.Fg, t.Bg).Render(part)
 			if i == 0 {
@@ -451,6 +455,17 @@ func (m *model) logLines(w, h int) []string {
 	copy(out[pad:], shown)
 	copy(out[room:], footer)
 	return out
+}
+
+// ticks shows how far a message of mine got, in the space "you" leaves in the name column.
+func ticks(s store.Status) string {
+	switch s {
+	case store.Sent:
+		return "✓"
+	case store.Delivered, store.Read:
+		return "✓✓"
+	}
+	return ""
 }
 
 // runGap is how long a pause may be before a sender's name is shown again.

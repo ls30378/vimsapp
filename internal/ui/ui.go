@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -452,6 +453,14 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.addMsg(msg.M)
 	case whatsapp.FileSentMsg:
 		return m, m.fileSent(msg)
+	case whatsapp.ReceiptMsg:
+		if c := m.chat(msg.Chat); c != nil {
+			for i := range c.Msgs {
+				if c.Msgs[i].FromMe && slices.Contains(msg.IDs, c.Msgs[i].ID) {
+					c.Msgs[i].Status = max(c.Msgs[i].Status, msg.Status)
+				}
+			}
+		}
 	case whatsapp.TypingMsg:
 		if msg.On {
 			m.typing[msg.Chat] = time.Now().Add(typingFor)
@@ -497,6 +506,11 @@ func (m *model) addMsg(msg store.Msg) tea.Cmd {
 		m.chats = append(m.chats, c)
 		if m.openJID == "" {
 			m.openJID, m.selJID = c.JID, c.JID
+		}
+	}
+	if msg.FromMe { // a receipt may have come between sending the message and showing it
+		if st, err := m.st.MsgStatus(msg.Chat, msg.ID); err == nil {
+			msg.Status = max(msg.Status, st)
 		}
 	}
 	for i := len(c.Msgs) - 1; i >= 0 && i >= len(c.Msgs)-20; i-- {
