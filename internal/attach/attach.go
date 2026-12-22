@@ -124,8 +124,8 @@ func detect(head []byte, name string) (Kind, string) {
 		return Image, typ
 	case len(head) >= 12 && string(head[4:8]) == "ftyp" && (ext == ".m4a" || string(head[8:11]) == "M4A"):
 		return Audio, "audio/mp4" // looks like MP4 video otherwise
-	case typ == "video/mp4":
-		return Video, typ
+	case typ == "video/mp4", len(head) >= 8 && string(head[4:8]) == "ftyp" && (ext == ".mp4" || ext == ".m4v"):
+		return Video, "video/mp4" // the sniffer only knows some of the MP4 brands
 	case typ == "audio/mpeg", ext == ".mp3" && len(head) > 1 && head[0] == 0xff && head[1]&0xe0 == 0xe0:
 		return Audio, "audio/mpeg"
 	case typ == "application/ogg" && bytes.Contains(head, []byte("OpusHead")):

@@ -3,9 +3,14 @@ package whatsapp
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"image"
+	"image/draw"
 	"image/jpeg"
 	_ "image/png" // so PNG photos get a thumbnail too
+	"io"
+	"net/url"
 	"os"
 	"time"
 
@@ -41,8 +46,17 @@ var mediaTypes = map[attach.Kind]whatsmeow.MediaType{
 func (w *Client) SendFile(chat, path, caption string) tea.Cmd {
 	return func() tea.Msg {
 		m, err := w.sendFile(chat, path, caption)
-		return FileSentMsg{M: m, Chat: chat, Path: path, Err: err}
+		return FileSentMsg{M: m, Chat: chat, Path: path, Err: short(err)}
 	}
+}
+
+// short drops the address from a network error: it is long, and an upload's holds a token.
+func short(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err
+	}
+	return err
 }
 
 func (w *Client) sendFile(chat, path, caption string) (store.Msg, error) {
@@ -59,15 +73,26 @@ func (w *Client) sendFile(chat, path, caption string) (store.Msg, error) {
 		return store.Msg{}, err
 	}
 	defer f.Close()
+	body := io.LimitReader(f, attach.MaxSize) // it could still be growing
+	var pic preview
+	if file.Kind == attach.Image || file.Kind == attach.Video {
+		data, err := io.ReadAll(body)
+		if err != nil {
+			return store.Msg{}, err
+		}
+		if data, err = attach.Strip(file.Kind, file.MIME, data); err != nil {
+			return store.Msg{}, fmt.Errorf("%s: %w", file.Name, err)
+		}
+		if file.Kind == attach.Image {
+			pic = previewOf(data)
+		}
+		body = bytes.NewReader(data)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), uploadWait)
 	defer cancel()
-	up, err := w.cli.UploadReader(ctx, f, nil, mediaTypes[file.Kind])
+	up, err := w.cli.UploadReader(ctx, body, nil, mediaTypes[file.Kind])
 	if err != nil {
 		return store.Msg{}, err
-	}
-	var pic preview
-	if file.Kind == attach.Image {
-		pic = previewOf(path)
 	}
 	return w.deliver(ctx, chat, jid, fileMessage(file, caption, up, pic))
 }
@@ -116,25 +141,25 @@ func fileMessage(f attach.File, caption string, up whatsmeow.UploadResponse, pic
 // preview is what a phone shows until it has downloaded the photo.
 type preview struct {
 	jpeg []byte
-	w, h int // of the full photo
+	w, h int // of the full photo, upright
 }
 
 const (
 	thumbSide = 100
-	maxPixels = 50 << 20 // decoding needs about 4 bytes for each
+	maxPixels = 50 << 20 // don't decode anything bigger just for a thumbnail
 )
 
 // previewOf makes a photo's preview. Without one the photo still sends, so problems are ignored.
-func previewOf(path string) preview {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return preview{}
-	}
+func previewOf(data []byte) preview {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 		return preview{}
 	}
+	turn := attach.Orientation(data)
 	p := preview{w: cfg.Width, h: cfg.Height}
+	if turn >= 5 { // lying on its side
+		p.w, p.h = p.h, p.w
+	}
 	if cfg.Width > maxPixels/cfg.Height {
 		return p
 	}
@@ -142,12 +167,15 @@ func previewOf(path string) preview {
 	if err != nil {
 		return p
 	}
-	b := src.Bounds()
-	long := max(b.Dx(), b.Dy(), thumbSide)
-	dst := image.NewRGBA(image.Rect(0, 0, max(1, b.Dx()*thumbSide/long), max(1, b.Dy()*thumbSide/long)))
+	long := max(p.w, p.h, thumbSide)
+	dst := image.NewRGBA(image.Rect(0, 0, max(1, p.w*thumbSide/long), max(1, p.h*thumbSide/long)))
+	draw.Draw(dst, dst.Rect, image.White, image.Point{}, draw.Src) // behind transparent parts
+	min := src.Bounds().Min
 	for y := range dst.Rect.Dy() {
 		for x := range dst.Rect.Dx() {
-			dst.Set(x, y, src.At(b.Min.X+x*b.Dx()/dst.Rect.Dx(), b.Min.Y+y*b.Dy()/dst.Rect.Dy()))
+			sx, sy := upright(turn, x*p.w/dst.Rect.Dx(), y*p.h/dst.Rect.Dy(), cfg.Width, cfg.Height)
+			at := image.Rect(x, y, x+1, y+1)
+			draw.Draw(dst, at, src, image.Pt(min.X+sx, min.Y+sy), draw.Over)
 		}
 	}
 	var out bytes.Buffer
@@ -155,4 +183,26 @@ func previewOf(path string) preview {
 		p.jpeg = out.Bytes()
 	}
 	return p
+}
+
+// upright finds the stored pixel (of a w by h photo) shown at x, y once the photo is turned
+// the way its EXIF orientation says.
+func upright(orientation, x, y, w, h int) (int, int) {
+	switch orientation {
+	case 2:
+		return w - 1 - x, y
+	case 3:
+		return w - 1 - x, h - 1 - y
+	case 4:
+		return x, h - 1 - y
+	case 5:
+		return y, x
+	case 6:
+		return y, h - 1 - x
+	case 7:
+		return w - 1 - y, h - 1 - x
+	case 8:
+		return w - 1 - y, x
+	}
+	return x, y
 }

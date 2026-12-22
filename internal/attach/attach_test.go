@@ -69,6 +69,7 @@ func TestCheckDecidesByContent(t *testing.T) {
 		{"renamed.txt", png, Image, "image/png"},
 		{"fake.png", "just text", Document, "image/png"},
 		{"a.mp4", "\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom", Video, "video/mp4"},
+		{"b.mp4", "\x00\x00\x00\x14ftypisom\x00\x00\x00\x00avc1", Video, "video/mp4"},
 		{"a.m4a", "\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00mp42isom", Audio, "audio/mp4"},
 		{"b.m4a", "\x00\x00\x00\x18ftypisom\x00\x00\x00\x00mp42isom", Audio, "audio/mp4"},
 		{"a.mp3", "ID3\x03....", Audio, "audio/mpeg"},
