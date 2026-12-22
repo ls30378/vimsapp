@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -25,6 +26,7 @@ func TestFocusedPaneHasALitEdge(t *testing.T) {
 		for focus, want := range map[string]int{"list": listW, "chat": msgEdge} {
 			m.focusOn = focus
 			for i, l := range strings.Split(m.View(), "\n")[1 : 1+m.logHeight()] {
+				l = strings.ReplaceAll(l, "┃", "│") // the scrollbar is part of the edge
 				before, _, found := strings.Cut(l, lit)
 				if got := ansi.StringWidthWc(before); !found || got != want || strings.Count(l, lit) != 1 {
 					t.Fatalf("info %v, focus %s, row %d: lit edge at %d (found %v), want only one at %d", info, focus, i, got, found, want)
@@ -47,5 +49,50 @@ func TestFocusStartsOnTheMessagesWhenTheListIsHidden(t *testing.T) {
 		if got := m.focusOn == "list"; got != show {
 			t.Fatalf("list shown %v, but focus starts on %q", show, m.focusOn)
 		}
+	}
+}
+
+func TestScrollbarFollowsTheScroll(t *testing.T) {
+	m := testModel(t)
+	press(m, "l")
+	thumb := func() string { // one letter per row: the bar or the line
+		var b strings.Builder
+		for _, l := range strings.Split(screen(m), "\n")[1 : 1+m.logHeight()] {
+			if strings.Contains(l, "┃") {
+				b.WriteByte('#')
+			} else {
+				b.WriteByte('.')
+			}
+		}
+		return b.String()
+	}
+	if got := thumb(); strings.Contains(got, "#") {
+		t.Fatalf("everything fits, yet there is a bar: %s", got)
+	}
+	for i := range 40 {
+		msg := m.chats[0].Msgs[0]
+		msg.ID = fmt.Sprint("extra", i)
+		m.chats[0].Msgs = append(m.chats[0].Msgs, msg)
+	}
+	bottom := thumb()
+	press(m, "g", "g")
+	top := thumb()
+	if !strings.HasSuffix(bottom, "#") || strings.HasPrefix(bottom, "#") || !strings.HasPrefix(top, "#") || strings.HasSuffix(top, "#") {
+		t.Fatalf("bottom %s top %s", bottom, top)
+	}
+	press(m, "?")
+	if got := thumb(); strings.Contains(got, "#") {
+		t.Fatal("the help has no scrollbar")
+	}
+}
+
+func TestStatusBarCountsUnreadChats(t *testing.T) {
+	m := testModel(t)
+	if bar := ansi.Strip(m.statusBar()); !strings.Contains(bar, "● 1 unread") { // Ana, with 2 messages
+		t.Fatalf("%q", bar)
+	}
+	m.chats[0].Unread = 0
+	if bar := ansi.Strip(m.statusBar()); strings.Contains(bar, "unread") {
+		t.Fatalf("%q", bar)
 	}
 }

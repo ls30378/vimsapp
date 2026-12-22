@@ -99,9 +99,10 @@ type model struct {
 	unsentFiles map[string][]attach.File // and to the unsent drafts of other chats
 	outbox      []outFile                // being sent, one at a time: the first is on its way
 
-	newFrom  string          // ID of the open chat's first unread message when it was opened
-	atTop    bool            // the open chat is scrolled to its oldest message
-	histDone map[string]bool // chats whose start has been reached
+	newFrom   string          // ID of the open chat's first unread message when it was opened
+	maxScroll int             // how far the open chat can scroll up, as last drawn
+	atTop     bool            // the open chat is scrolled to its oldest message
+	histDone  map[string]bool // chats whose start has been reached
 
 	notify     func(title, body string) error
 	blurred    bool // the terminal said it lost focus; stays false if it never reports focus

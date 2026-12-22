@@ -3,7 +3,6 @@ package ui
 import (
 	"fmt"
 	"hash/fnv"
-	"strconv"
 	"strings"
 	"time"
 
@@ -178,7 +177,7 @@ func (m *model) render() string {
 	}
 	widths = append(widths, cw)
 	if showInfo || showList {
-		cols = append(cols, edge(m.focusOn == "chat"))
+		cols = append(cols, m.scrollEdge(midH, m.focusOn == "chat"))
 		widths = append(widths, 1)
 	}
 	if showInfo {
@@ -316,7 +315,28 @@ func (m *model) sepLines(h int, color string) []string {
 	return out
 }
 
+// scrollEdge is the messages' right edge, with a heavier part showing which stretch of the
+// loaded messages is on screen. Without messages, or when all of them fit, it is a plain line.
+func (m *model) scrollEdge(h int, focus bool) []string {
+	t := m.th()
+	line, thumb := t.Border, t.Dim
+	if focus {
+		line, thumb = t.Active, t.Active
+	}
+	out := m.sepLines(h, line)
+	if m.help || m.maxScroll <= 0 {
+		return out
+	}
+	size := max(1, h*h/(h+m.maxScroll))
+	top := (h - size) * (m.maxScroll - m.scroll) / m.maxScroll
+	for i := top; i < top+size; i++ {
+		out[i] = m.sty(thumb, t.Bg).Render("┃")
+	}
+	return out
+}
+
 func (m *model) logLines(w, h int) []string {
+	m.maxScroll = 0
 	t := m.th()
 	c := m.openChatPtr()
 	out := make([]string, h)
@@ -382,7 +402,7 @@ func (m *model) logLines(w, h int) []string {
 	if m.scroll > maxScroll {
 		m.scroll = maxScroll
 	}
-	m.atTop = m.scroll >= maxScroll
+	m.atTop, m.maxScroll = m.scroll >= maxScroll, maxScroll
 	if m.scroll > 0 {
 		footer = append(footer, m.sty(t.Warn, t.Bg).Render(fmt.Sprintf(" -- %d lines newer below · G to jump --", m.scroll)))
 	}
@@ -484,22 +504,20 @@ func (m *model) helpLines(h int) []string {
 func (m *model) statusBar() string {
 	t := m.th()
 	c := m.openChatPtr()
-	var act []string
-	for i, ch := range m.chats {
+	unread := 0
+	for _, ch := range m.chats {
 		if ch.Unread > 0 {
-			act = append(act, strconv.Itoa(i+1))
+			unread++
 		}
-	}
-	actS := "none"
-	if len(act) > 0 {
-		actS = strings.Join(act, ",")
 	}
 	d := m.sty(t.Dim, t.Bar)
 	left := d.Render(" ["+time.Now().Format("15:04")+"] [") + m.sty(t.Me, t.Bar).Render("you") + d.Render("] ")
 	if c != nil {
 		left += d.Render(fmt.Sprintf("[%d:", m.indexOf(c.JID)+1)) + m.sty(t.Fg, t.Bar).Render(c.Name) + d.Render("] ")
 	}
-	left += d.Render("[Act: ") + m.sty(t.Unread, t.Bar).Render(actS) + d.Render("]")
+	if unread > 0 {
+		left += m.sty(t.Unread, t.Bar).Render(fmt.Sprintf("● %d unread", unread))
+	}
 	mode := m.sty(t.ModeFg, t.Modes[m.mode]).Bold(true).Render(" " + m.mode + " ")
 	gap := m.w - ansi.StringWidthWc(left) - ansi.StringWidthWc(mode)
 	if gap < 1 {
