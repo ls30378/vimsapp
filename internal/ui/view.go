@@ -9,6 +9,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/ls30378/vimsapp/internal/attach"
 	"github.com/ls30378/vimsapp/internal/store"
 	"github.com/ls30378/vimsapp/internal/text"
 	"github.com/ls30378/vimsapp/internal/theme"
@@ -65,7 +66,7 @@ func (m *model) boxed() bool { return m.h >= 12 && m.w >= 30 }
 
 func (m *model) logHeight() int {
 	if m.boxed() {
-		return m.h - 4 - len(m.inputRows())
+		return m.h - 4 - len(m.inputRows()) - m.chipRows()
 	}
 	return max(1, m.h-3)
 }
@@ -403,7 +404,7 @@ const runGap = 5 * time.Minute
 
 // sameRun reports whether b carries on from a: same sender, shortly after.
 func sameRun(a, b store.Msg) bool {
-	return a.FromMe == b.FromMe && a.Sender == b.Sender && a.SenderName == b.SenderName && b.TS.Sub(a.TS) <= runGap
+	return a.FromMe == b.FromMe && a.Sender == b.Sender && a.SenderName == b.SenderName && !b.TS.Before(a.TS) && b.TS.Sub(a.TS) <= runGap
 }
 
 func (m *model) infoLines(h int) []string {
@@ -523,10 +524,10 @@ func (m *model) inputBox() string {
 	case "SEARCH":
 		title, hint, color = "Search chats", "Enter select · Esc cancel", t.Modes[m.mode]
 	}
-	// a draft fills the box, so what happened (a failed send, say) goes in the bottom edge
+	// a draft or files fill the box, so what happened (a failed send, say) goes in the bottom edge
 	hintColor := t.Dim
-	if m.status != "" && len(m.draft) > 0 && (m.mode == "NORMAL" || m.mode == "INSERT") {
-		hint, hintColor = ansi.TruncateWc(m.status, m.w-6, "…"), t.Warn
+	if m.status != "" && (m.mode == "INSERT" || (m.mode == "NORMAL" && len(m.draft)+len(m.files) > 0)) {
+		hint, hintColor = cut(m.status, m.w-6), t.Warn
 	}
 	line := m.sty(color, t.Bg)
 	label := t.Dim
@@ -556,8 +557,12 @@ func (m *model) inputBox() string {
 // boxRows is what goes inside the box: the draft, or one line for anything else.
 func (m *model) boxRows() []string {
 	t := m.th()
+	var chips []string
+	if m.chipRows() > 0 {
+		chips = []string{m.chips(m.w - 4)}
+	}
 	if m.mode == "COMMAND" || m.mode == "SEARCH" || (m.mode != "INSERT" && len(m.draft) == 0) {
-		return []string{m.inputLine(m.w-4, true)}
+		return append(chips, m.inputLine(m.w-4, true))
 	}
 	rows := m.inputRows()
 	for i, row := range rows {
@@ -570,7 +575,36 @@ func (m *model) boxRows() []string {
 	if m.mode == "INSERT" {
 		rows[len(rows)-1] += m.sty(t.Bg, t.Fg).Render(" ")
 	}
-	return rows
+	return append(chips, rows...)
+}
+
+// chipRows is how many rows of the box the attached files take.
+func (m *model) chipRows() int {
+	if len(m.files) == 0 || m.mode == "COMMAND" || m.mode == "SEARCH" {
+		return 0
+	}
+	return 1
+}
+
+// chips shows the attached files on one row; those that don't fit are counted.
+func (m *model) chips(w int) string {
+	t := m.th()
+	out, used := "", 0
+	for i, f := range m.files {
+		more := ""
+		if left := len(m.files) - i - 1; left > 0 {
+			more = fmt.Sprintf("+%d more", left)
+		}
+		size := " " + attach.Size(f.Size) + " "
+		chip := " " + cut(text.CleanLine(f.Name), max(1, min(24, w-len(size)-len(more)-2))) + size
+		cw := ansi.StringWidthWc(chip) + 1
+		if i > 0 && used+cw+len(more) > w {
+			return out + m.sty(t.Dim, t.Bg).Render(fmt.Sprintf("+%d more", len(m.files)-i))
+		}
+		out += m.sty(t.Fg, t.SelBg).Render(chip) + m.sty("", t.Bg).Render(" ")
+		used += cw
+	}
+	return out
 }
 
 // inputLine is the input on one line, exactly w cells wide: all of it in a small terminal,
@@ -593,6 +627,8 @@ func (m *model) inputLine(w int, inBox bool) string {
 		s = m.sty(t.Active, t.Bg).Render(" [" + name + "] ")
 		if inBox {
 			s = m.sty(t.Active, t.Bg).Bold(true).Render("› ")
+		} else if n := len(m.files); n > 0 {
+			s += m.sty(t.Fg, t.SelBg).Render(fmt.Sprintf(" %d attached ", n)) + m.sty("", t.Bg).Render(" ")
 		}
 		switch {
 		case m.mode == "INSERT":
@@ -603,10 +639,15 @@ func (m *model) inputLine(w int, inBox bool) string {
 				d = ansi.TruncateLeftWc(d, dw-room, "…")
 			}
 			s += m.sty(t.Fg, t.Bg).Render(d) + cursor
+			if d == "" && m.status != "" {
+				s += m.sty(t.Warn, t.Bg).Render(" " + m.status) // the box has room for it in its edge
+			}
 		case len(m.draft) > 0 && m.status != "":
 			s += m.sty(t.Fg, t.Bg).Render(text.CleanLine(string(m.draft))) + m.sty(t.Warn, t.Bg).Render("  "+m.status)
 		case len(m.draft) > 0:
 			s += m.sty(t.Fg, t.Bg).Render(text.CleanLine(string(m.draft)))
+		case inBox && len(m.files) > 0:
+			s += m.sty(t.Dim, t.Bg).Render("press i, then Enter to send")
 		case inBox && m.status == "" && m.openChatPtr() != nil:
 			s += m.sty(t.Dim, t.Bg).Render("press i to write a message")
 		case !inBox && m.status == "":

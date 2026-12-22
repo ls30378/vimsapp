@@ -1,0 +1,275 @@
+package ui
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/ls30378/vimsapp/internal/store"
+	"github.com/ls30378/vimsapp/internal/whatsapp"
+)
+
+const ana, fam = "ana@s.whatsapp.net", "fam@g.us"
+
+// outgoing records what the UI asks to send.
+type outgoing struct {
+	fakeBackend
+	calls []string
+}
+
+func (o *outgoing) Send(chat, text string) tea.Cmd {
+	o.calls = append(o.calls, chat+" text "+text)
+	return noop
+}
+
+func (o *outgoing) SendFile(chat, path, caption string) tea.Cmd {
+	o.calls = append(o.calls, strings.TrimSpace(chat+" "+filepath.Base(path)+" "+caption))
+	return noop
+}
+
+func filesModel(t *testing.T) (*model, *outgoing, func(name string)) {
+	m, out, dir := testModel(t), &outgoing{}, t.TempDir()
+	m.wa = out
+	return m, out, func(name string) {
+		p := filepath.Join(dir, name)
+		data := "plain text"
+		if strings.HasSuffix(name, ".mp3") {
+			data = "ID3 audio"
+		}
+		if err := os.WriteFile(p, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(p + " "), Paste: true})
+	}
+}
+
+func names(m *model) string {
+	var out []string
+	for _, f := range m.files {
+		out = append(out, f.Name)
+	}
+	return strings.Join(out, ",")
+}
+
+func sent(chat, id string) whatsapp.FileSentMsg {
+	return whatsapp.FileSentMsg{Chat: chat, M: store.Msg{Chat: chat, ID: id, FromMe: true, TS: time.Now(), Text: "[document] " + id}}
+}
+
+func want(t *testing.T, out *outgoing, calls ...string) {
+	t.Helper()
+	if !slices.Equal(out.calls, calls) {
+		t.Fatalf("sent %q, want %q", out.calls, calls)
+	}
+}
+
+func TestDroppedFilesWaitForEnterAndGoInOrder(t *testing.T) {
+	m, out, drop := filesModel(t)
+	drop("q quit :q.pdf") // in NORMAL, over the chat list: must not run as keys
+	drop("b.pdf")
+	typeText(m, "look")
+	want(t, out)
+	if m.mode != "INSERT" || names(m) != "q quit :q.pdf,b.pdf" || !strings.Contains(screen(m), "b.pdf 10 B") {
+		t.Fatalf("mode %s files %q\n%s", m.mode, names(m), screen(m))
+	}
+	press(m, "enter")
+	want(t, out, ana+" q quit :q.pdf look")
+	if len(m.files) != 0 || len(m.draft) != 0 {
+		t.Fatal("the input should be empty again")
+	}
+	m.Update(sent(ana, "1"))
+	want(t, out, ana+" q quit :q.pdf look", ana+" b.pdf")
+	m.Update(sent(ana, "2"))
+	if len(out.calls) != 2 || m.status != "" || !strings.Contains(screen(m), "[document] 2") {
+		t.Fatalf("calls %q status %q", out.calls, m.status)
+	}
+}
+
+func TestADropGoesToTheOpenChatNotTheSelectedOne(t *testing.T) {
+	m, out, drop := filesModel(t)
+	press(m, "j") // selects Family; Ana is still open and named on the box
+	drop("a.pdf")
+	press(m, "enter")
+	want(t, out, ana+" a.pdf")
+}
+
+func TestFilesStayWithTheirChat(t *testing.T) {
+	m, out, drop := filesModel(t)
+	press(m, "l")
+	drop("a.pdf")
+	press(m, "esc", "J")
+	if m.openJID != fam || len(m.files) != 0 {
+		t.Fatalf("open %s files %q", m.openJID, names(m))
+	}
+	press(m, "i", "enter")
+	want(t, out)
+	press(m, "esc", "K")
+	if names(m) != "a.pdf" {
+		t.Fatal("the file should be back with its chat")
+	}
+	press(m, "i", "enter", "esc", "J") // switch away while it uploads
+	drop("b.pdf")
+	press(m, "enter")
+	m.Update(sent(ana, "1"))
+	want(t, out, ana+" a.pdf", fam+" b.pdf")
+}
+
+func TestOnlyUnsentFilesComeBack(t *testing.T) {
+	m, out, drop := filesModel(t)
+	for _, n := range []string{"a.pdf", "b.pdf", "c.pdf"} {
+		drop(n)
+	}
+	typeText(m, "caption")
+	press(m, "enter")
+	m.Update(sent(ana, "1"))
+	typeText(m, "typed since")
+	drop("d.pdf")
+	m.Update(whatsapp.FileSentMsg{Chat: ana, Err: errorString("timeout")})
+	if names(m) != "b.pdf,c.pdf,d.pdf" || string(m.draft) != "typed since" || m.mode != "INSERT" || len(m.outbox) != 0 {
+		t.Fatalf("files %q draft %q mode %s", names(m), string(m.draft), m.mode)
+	}
+	if !strings.Contains(screen(m), "send failed: timeout") {
+		t.Fatalf("the reason should show:\n%s", screen(m))
+	}
+	want(t, out, ana+" a.pdf caption", ana+" b.pdf")
+}
+
+func TestAFailureElsewhereStaysThereAndOthersGoOn(t *testing.T) {
+	m, out, drop := filesModel(t)
+	drop("a.pdf")
+	typeText(m, "for ana")
+	press(m, "enter", "esc", "J")
+	drop("b.pdf")
+	press(m, "enter")
+	m.Update(whatsapp.FileSentMsg{Chat: ana, Err: errorString("timeout")})
+	want(t, out, ana+" a.pdf for ana", fam+" b.pdf")
+	if len(m.files) != 0 || len(m.draft) != 0 || !strings.Contains(m.status, "Ana Kelmendi") {
+		t.Fatalf("files %q draft %q status %q", names(m), string(m.draft), m.status)
+	}
+	m.Update(sent(fam, "1"))
+	m.Update(whatsapp.SentMsg{M: store.Msg{Chat: fam, ID: "2", FromMe: true}})
+	if !strings.Contains(m.status, "Ana Kelmendi failed") {
+		t.Fatalf("a later success must not hide the failure: %q", m.status)
+	}
+	press(m, "esc", "K")
+	if names(m) != "a.pdf" || string(m.draft) != "for ana" {
+		t.Fatalf("files %q draft %q", names(m), string(m.draft))
+	}
+}
+
+func TestTextWithAnAudioFileIsSentOnItsOwn(t *testing.T) {
+	m, out, drop := filesModel(t)
+	drop("song.mp3")
+	typeText(m, "listen")
+	press(m, "enter")
+	want(t, out, ana+" text listen", ana+" song.mp3")
+}
+
+func TestBackspaceRemovesTheLastFile(t *testing.T) {
+	m, _, drop := filesModel(t)
+	drop("a.pdf")
+	drop("b.pdf")
+	typeText(m, "x")
+	key(m, tea.KeyBackspace)
+	if names(m) != "a.pdf,b.pdf" {
+		t.Fatal("text goes first")
+	}
+	key(m, tea.KeyBackspace)
+	if names(m) != "a.pdf" {
+		t.Fatalf("files %q", names(m))
+	}
+}
+
+func TestRefusedAndOrdinaryPastes(t *testing.T) {
+	m, _, drop := filesModel(t)
+	press(m, "i")
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/not/a/file"), Paste: true})
+	if string(m.draft) != "/not/a/file" || len(m.files) != 0 {
+		t.Fatalf("draft %q files %q", string(m.draft), names(m))
+	}
+	empty := filepath.Join(t.TempDir(), "empty.txt")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(empty), Paste: true})
+	if len(m.files) != 0 || !strings.Contains(screen(m), "can't attach: empty.txt is empty") {
+		t.Fatalf("status %q", m.status)
+	}
+	m.openJID = ""
+	drop("a.pdf")
+	if len(m.files) != 0 || !strings.Contains(m.status, "open a chat first") {
+		t.Fatalf("status %q", m.status)
+	}
+}
+
+func TestChipsFitAtAnySize(t *testing.T) {
+	t.Parallel()
+	m, _, drop := filesModel(t)
+	for i := range 6 {
+		drop(fmt.Sprintf("%d 漢字😂 a rather long file name.pdf", i))
+	}
+	typeText(m, strings.Repeat("long text ", 60))
+	for _, mode := range []string{"INSERT", "NORMAL", "COMMAND"} {
+		m.mode = mode
+		for w := 20; w <= 130; w++ {
+			for _, h := range []int{8, 12, 22} {
+				m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+				lines := strings.Split(screen(m), "\n")
+				if len(lines) != h {
+					t.Fatalf("%s %dx%d: %d lines", mode, w, h, len(lines))
+				}
+				for i, l := range lines {
+					if got := ansi.StringWidthWc(l); got != w {
+						t.Fatalf("%s %dx%d line %d is %d wide: %q", mode, w, h, i, got, l)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestQuittingWaitsForFiles(t *testing.T) {
+	m, _, drop := filesModel(t)
+	drop("a.pdf")
+	press(m, "enter", "esc")
+	if m.exec("q") != nil || !strings.Contains(m.status, "still sending") {
+		t.Fatalf("status %q", m.status)
+	}
+	if m.key(tea.KeyMsg{Type: tea.KeyCtrlC}) != nil {
+		t.Fatal("Ctrl-c should wait too")
+	}
+	if m.exec("q!") == nil {
+		t.Fatal(":q! should always quit")
+	}
+	m.Update(sent(ana, "1"))
+	if m.exec("q") == nil {
+		t.Fatal("nothing left to wait for")
+	}
+}
+
+func TestANarrowBoxStillCountsTheFiles(t *testing.T) {
+	m, _, drop := filesModel(t)
+	drop("a rather long file name.pdf")
+	drop("b.pdf")
+	for w := 30; w <= 40; w++ {
+		m.Update(tea.WindowSizeMsg{Width: w, Height: 22})
+		if !strings.Contains(screen(m), "+1 more") {
+			t.Fatalf("width %d:\n%s", w, screen(m))
+		}
+	}
+}
+
+func TestASmallTerminalSaysWhyAFileWasRefused(t *testing.T) {
+	m, _, _ := filesModel(t)
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 8})
+	press(m, "i")
+	m.status = "can't attach: x is empty"
+	if !strings.Contains(screen(m), "x is empty") {
+		t.Fatal(screen(m))
+	}
+}

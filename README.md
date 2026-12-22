@@ -53,6 +53,10 @@ vimsapp used to be called wa-tui. On first start it moves `~/.local/share/wa-tui
 | `:set notify`, `:set nonotify` | desktop notifications on / off |
 | `:q`, `Ctrl-c` | quit |
 
+## Sending files
+
+Drop a file on the terminal, or paste its full path: it shows above the message, and nothing is sent until you press `Enter`. What you type goes along as the caption of the first file. `Backspace` in an empty message removes the last file. JPEG and PNG go as photos, MP4 as video, MP3, M4A and Opus as audio, anything else as a document, up to 100 MB each. Photos and videos are sent without their hidden details, such as the position and the time they were taken (a GPS track recorded inside a video, as action cameras do, stays); documents go exactly as they are. If sending fails, the files that didn't go come back to the input. While files are going out, `:q` waits; `:q!` quits anyway.
+
 ## Notifications
 
 New messages show a desktop notification with the sender and text, through `notify-send`. This needs a notification service: most desktops have one; on a plain window manager such as i3, install one (`sudo apt install dunst`). Without it vimsapp rings the terminal bell instead.
@@ -80,7 +84,7 @@ Keys: `bg panel bar fg dim faint border active sel_bg open_bg me unread warn sea
 
 ## Not yet
 
-Media download/preview, replies/quotes, reactions, edits/deletes, sending files.
+Media download/preview, replies/quotes, reactions, edits/deletes.
 
 ## Layout
 
@@ -90,6 +94,7 @@ internal/whatsapp/   whatsmeow client: events, history, sending, read receipts, 
 internal/store/      SQLite cache of messages and chats
 internal/ui/         Bubble Tea model, keys, view, emoji picker, debug log
 internal/notify/     desktop notifications
+internal/attach/     recognises dropped files and how to send them
 internal/theme/      themes and the config file
 internal/text/       Clean: makes message text safe and predictable to draw
 ```

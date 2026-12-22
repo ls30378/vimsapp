@@ -45,7 +45,9 @@ func debugMsg(m *model, msg tea.Msg) {
 	}
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		if msg.Type == tea.KeyRunes && m.mode != "NORMAL" && m.mode != "THEME" {
+		if msg.Paste {
+			dlog("key <paste> mode=%s", m.mode) // may be a message or a dropped file's name
+		} else if msg.Type == tea.KeyRunes && m.mode != "NORMAL" && m.mode != "THEME" {
 			dlog("key <text> mode=%s", m.mode) // typed text is never logged
 		} else {
 			dlog("key %q type=%d", msg.String(), msg.Type)

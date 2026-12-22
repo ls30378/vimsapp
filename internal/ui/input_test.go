@@ -12,6 +12,7 @@ import (
 )
 
 func TestInputBoxFitsInEveryMode(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{130, 22}, {60, 22}, {30, 12}, {29, 22}, {60, 11}} {
 		for _, keys := range [][]string{{}, {"i"}, {"i", "hello"}, {"i", strings.Repeat("long 😂 ", 60)}, {":", "colo"}, {"/", "fam"}, {"i", "a\nb\n\nc\nd\ne"}} {
 			m := testModel(t)
@@ -37,6 +38,7 @@ func TestInputBoxFitsInEveryMode(t *testing.T) {
 
 // A wide character on the cut must not shift the borders, whichever way the widths fall.
 func TestWideTextKeepsTheBordersStraight(t *testing.T) {
+	t.Parallel()
 	wide := strings.Repeat("😂", 100)
 	for _, keys := range [][]string{{"i", wide}, {"i", wide, "esc"}, {":", wide}, {"/", wide}} {
 		m := testModel(t)

@@ -147,6 +147,7 @@ func TestNavigationAndDraft(t *testing.T) {
 }
 
 func TestScrollWithTrickyTextKeepsFrameSize(t *testing.T) {
+	t.Parallel()
 	m := testModel(t)
 	c := m.chats[0]
 	tricky := []string{
@@ -281,6 +282,7 @@ func noop() tea.Msg { return nil }
 func (fakeBackend) LoadChats() ([]*store.Chat, error)        { return nil, nil }
 func (fakeBackend) ChatName(context.Context, string) string  { return "" }
 func (fakeBackend) Send(string, string) tea.Cmd              { return noop }
+func (fakeBackend) SendFile(string, string, string) tea.Cmd  { return noop }
 func (fakeBackend) MarkRead(string, []store.Msg) tea.Cmd     { return noop }
 func (fakeBackend) Members(string) tea.Cmd                   { return noop }
 func (fakeBackend) RequestHistory(string, store.Msg) tea.Cmd { return noop }

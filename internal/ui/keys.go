@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ls30378/vimsapp/internal/attach"
 )
 
 // Key handling for each mode, and the : commands.
@@ -17,6 +18,11 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 			return tea.Quit
 		}
 		return nil
+	}
+	if k.Paste && (m.mode == "NORMAL" || m.mode == "INSERT") {
+		if path, ok := attach.Path(string(k.Runes)); ok {
+			return m.attachFile(path)
+		}
 	}
 	switch m.mode {
 	case "INSERT":
@@ -42,14 +48,20 @@ func (m *model) keyInsert(k tea.KeyMsg, s string) tea.Cmd {
 		return nil
 	case "enter":
 		text := strings.TrimSpace(string(m.draft))
-		if text == "" || m.openJID == "" {
+		if m.openJID == "" || (text == "" && len(m.files) == 0) {
 			return nil
+		}
+		if len(m.files) > 0 {
+			return m.sendFiles(text)
 		}
 		m.draft, m.scroll, m.status, m.emoMatches, m.emoClosed = nil, 0, "sending…", nil, -1
 		return m.wa.Send(m.openJID, text)
 	case "alt+enter", "ctrl+j": // ctrl+j too: window managers often take Alt-Enter
 		m.draft = append(m.draft, '\n')
 	case "backspace":
+		if n := len(m.files); n > 0 && len(m.draft) == 0 {
+			m.files = m.files[:n-1]
+		}
 		if n := len(m.draft); n > 0 {
 			last := m.draft[n-1]
 			m.draft = m.draft[:n-1]
@@ -181,7 +193,7 @@ func (m *model) keyNormal(s string) tea.Cmd {
 	}
 	switch s {
 	case "ctrl+c":
-		return tea.Quit
+		return m.quit()
 	case "j", "down":
 		if list {
 			m.moveSel(1)
@@ -265,8 +277,10 @@ func (m *model) keyNormal(s string) tea.Cmd {
 func (m *model) exec(c string) tea.Cmd {
 	c = strings.TrimSpace(c)
 	switch {
-	case c == "q" || c == "q!" || c == "qa" || c == "wq":
+	case c == "q!" || c == "qa!":
 		return tea.Quit
+	case c == "q" || c == "qa" || c == "wq":
+		return m.quit()
 	case c == "read":
 		m.status = "unread counts cleared here (no read receipts sent)"
 		for _, ch := range m.chats {

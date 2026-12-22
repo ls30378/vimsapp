@@ -115,6 +115,7 @@ func TestEveryPickableEmojiHasOneWidth(t *testing.T) {
 }
 
 func TestEmojiBarFitsAtAnyWidth(t *testing.T) {
+	t.Parallel()
 	m := testModel(t)
 	press(m, "i")
 	typeText(m, ":sm")

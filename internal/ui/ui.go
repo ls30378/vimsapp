@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ls30378/vimsapp/internal/attach"
 	"github.com/ls30378/vimsapp/internal/notify"
 	"github.com/ls30378/vimsapp/internal/store"
 	"github.com/ls30378/vimsapp/internal/text"
@@ -25,6 +26,7 @@ type Backend interface {
 	LoadChats() ([]*store.Chat, error)
 	ChatName(ctx context.Context, jid string) string
 	Send(chat, typed string) tea.Cmd
+	SendFile(chat, path, caption string) tea.Cmd
 	MarkRead(chat string, msgs []store.Msg) tea.Cmd
 	Members(chat string) tea.Cmd
 	RequestHistory(chat string, oldest store.Msg) tea.Cmd
@@ -91,11 +93,15 @@ type model struct {
 	emoClosed  int // the ":" whose suggestions were closed with Esc, or -1
 	emoQuery   string
 
-	limits   map[string]int       // chats showing more than the usual 400 messages
-	histAsk  map[string]time.Time // chats waiting for older messages from the phone
-	newFrom  string               // ID of the open chat's first unread message when it was opened
-	atTop    bool                 // the open chat is scrolled to its oldest message
-	histDone map[string]bool      // chats whose start has been reached
+	limits      map[string]int           // chats showing more than the usual 400 messages
+	histAsk     map[string]time.Time     // chats waiting for older messages from the phone
+	files       []attach.File            // attached to the draft of the open chat
+	unsentFiles map[string][]attach.File // and to the unsent drafts of other chats
+	outbox      []outFile                // being sent, one at a time: the first is on its way
+
+	newFrom  string          // ID of the open chat's first unread message when it was opened
+	atTop    bool            // the open chat is scrolled to its oldest message
+	histDone map[string]bool // chats whose start has been reached
 
 	notify     func(title, body string) error
 	blurred    bool // the terminal said it lost focus; stays false if it never reports focus
@@ -112,7 +118,7 @@ func newModel(wa Backend, st *store.Store, cfg *theme.Config, themes map[string]
 		cfg.Theme = "whatsapp"
 	}
 	m := &model{wa: wa, st: st, cfg: cfg, themes: themes, themeIDs: order, login: login, focusOn: "list", mode: "NORMAL",
-		typing: map[string]time.Time{}, unsent: map[string]string{}, emoClosed: -1, limits: map[string]int{}, histAsk: map[string]time.Time{}, histDone: map[string]bool{}, notify: notify.Send}
+		typing: map[string]time.Time{}, unsent: map[string]string{}, unsentFiles: map[string][]attach.File{}, emoClosed: -1, limits: map[string]int{}, histAsk: map[string]time.Time{}, histDone: map[string]bool{}, notify: notify.Send}
 	if !cfg.ShowList {
 		m.focusOn = "chat" // the list is hidden, so the keys work on the messages
 	}
@@ -292,6 +298,9 @@ func (m *model) switchDraft(jid string) {
 	m.emoMatches, m.emoClosed, m.emoSel, m.emoQuery = nil, -1, 0, ""
 	m.draft = []rune(m.unsent[jid])
 	delete(m.unsent, jid)
+	m.parkFiles(m.openJID, m.files)
+	m.files = m.unsentFiles[jid]
+	delete(m.unsentFiles, jid)
 }
 
 func (m *model) openChat(jid string) tea.Cmd {
@@ -435,35 +444,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.blurred = true
 	case whatsapp.SentMsg:
 		if msg.Err != nil {
-			// give the text back to the chat it was meant for, so nothing is lost and
-			// nothing lands in another chat's input
-			reason := text.CleanLine(msg.Err.Error())
-			if msg.Chat == m.openJID {
-				// put it back in front of anything typed since, where it can be seen
-				typing := len(m.draft) > 0 && m.mode == "INSERT"
-				m.draft = []rune(joinDrafts(msg.Text, string(m.draft)))
-				if !typing { // never pull INSERT mode out from under someone typing
-					m.mode = "NORMAL"
-				}
-				m.status = "send failed: " + reason + " · text is back in the input, i then Enter to retry"
-				m.emoClosed = -1
-				if m.mode == "INSERT" {
-					m.updateEmoji() // the draft changed under the emoji picker
-				} else {
-					m.emoMatches, m.emoSel, m.emoQuery = nil, 0, ""
-				}
-			} else {
-				m.park(msg.Chat, msg.Text)
-				name := msg.Chat
-				if c := m.chat(msg.Chat); c != nil {
-					name = c.Name
-				}
-				m.status = "send to " + name + " failed: " + reason + " · text kept in that chat"
-			}
+			m.giveBack(msg.Chat, msg.Text, nil, msg.Err)
 			break
 		}
-		m.status = ""
+		m.sentStatus()
 		return m, m.addMsg(msg.M)
+	case whatsapp.FileSentMsg:
+		return m, m.fileSent(msg)
 	case whatsapp.TypingMsg:
 		if msg.On {
 			m.typing[msg.Chat] = time.Now().Add(typingFor)
