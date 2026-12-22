@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -94,6 +95,16 @@ func (m *model) keyInsert(k tea.KeyMsg, s string) tea.Cmd {
 
 func (m *model) keyPrompt(k tea.KeyMsg, s string) tea.Cmd {
 	search := m.mode == "SEARCH"
+	if n := len(m.menu()); !search && n > 0 {
+		switch s {
+		case "tab", "down", "ctrl+n":
+			m.cmdSel = (m.cmdSel + 1) % n
+			return nil
+		case "shift+tab", "up", "ctrl+p":
+			m.cmdSel = (max(m.cmdSel, 0) - 1 + n) % n
+			return nil
+		}
+	}
 	switch s {
 	case "esc", "ctrl+c":
 		m.mode, m.cmd = "NORMAL", nil
@@ -102,6 +113,18 @@ func (m *model) keyPrompt(k tea.KeyMsg, s string) tea.Cmd {
 		}
 	case "enter":
 		cmd := string(m.cmd)
+		if !search {
+			row := m.chosen()
+			if row.arg {
+				m.cmd, m.cmdSel = []rune(row.cmd+" "), -1
+				return nil
+			}
+			if row.jid != "" {
+				m.mode, m.cmd = "NORMAL", nil
+				return m.openChat(row.jid)
+			}
+			cmd = row.cmd
+		}
 		m.mode, m.cmd = "NORMAL", nil
 		if search {
 			m.status = fmt.Sprintf("%d match", len(m.visible()))
@@ -129,6 +152,7 @@ func (m *model) keyPrompt(k tea.KeyMsg, s string) tea.Cmd {
 			}
 		}
 	}
+	m.cmdSel = -1 // the list changed with what is typed
 	if search {
 		m.filter = string(m.cmd)
 		if list := m.visible(); len(list) > 0 {
@@ -263,7 +287,8 @@ func (m *model) keyNormal(s string) tea.Cmd {
 		m.mode, m.focusOn, m.status = "INSERT", "chat", ""
 		return cmd
 	case ":":
-		m.mode, m.cmd, m.help = "COMMAND", nil, false
+		m.mode, m.cmd, m.cmdSel, m.help = "COMMAND", nil, -1, false
+		m.cmdChats = slices.Clone(m.chats)
 	case "/":
 		m.mode, m.cmd, m.filter, m.focusOn, m.cfg.ShowList, m.help = "SEARCH", nil, "", "list", true, false
 	case "?":
@@ -299,6 +324,9 @@ func (m *model) exec(c string) tea.Cmd {
 		}
 	case c == "set info" || c == "set noinfo":
 		m.cfg.ShowInfo = c == "set info"
+		m.saveCfg()
+	case c == "set bubbles" || c == "set nobubbles":
+		m.cfg.Bubbles = c == "set bubbles"
 		m.saveCfg()
 	case c == "set preview" || c == "set nopreview":
 		m.cfg.Preview = c == "set preview"

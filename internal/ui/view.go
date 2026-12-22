@@ -197,8 +197,16 @@ func (m *model) frame(cols [][]string, widths []int, midH int) string {
 	t := m.th()
 	var b strings.Builder
 	b.WriteString(m.topBar())
+	var menu []string // over the bottom rows, right above what is typed
+	if m.mode == "COMMAND" {
+		menu = m.menuLines(midH)
+	}
 	for row := 0; row < midH; row++ {
 		b.WriteByte('\n')
+		if i := row - (midH - len(menu)); i >= 0 {
+			b.WriteString(menu[i])
+			continue
+		}
 		for i, col := range cols {
 			b.WriteString(m.fit(col[row], widths[i], t.Bg))
 		}
@@ -378,9 +386,6 @@ func (m *model) logLines(w, h int) []string {
 		out[h/2] = m.sty(t.Dim, t.Bg).Render("  no chat open · history appears here after the phone syncs")
 		return out
 	}
-	textW := max(10, w-2-5-1-nickW-3)
-	indent := m.sty("", t.Bg).Render(strings.Repeat(" ", 1+5+1+nickW+1))
-	bar := m.sty(t.Faint, t.Bg).Render("│ ")
 	var lines []string
 	var lastDay string
 	rule := func(label, color string) {
@@ -390,38 +395,23 @@ func (m *model) logLines(w, h int) []string {
 	}
 	for i, msg := range c.Msgs {
 		grouped := i > 0 && sameRun(c.Msgs[i-1], msg)
+		ruled := false
 		day := msg.TS.Format("Mon 2 Jan 2006")
 		if day != lastDay {
-			lastDay, grouped = day, false
+			lastDay, grouped, ruled = day, false, true
 			rule(day, t.Faint)
 		}
 		if msg.ID == m.newFrom && m.newFrom != "" {
-			grouped = false
+			grouped, ruled = false, true
 			rule("new messages", t.Unread)
 		}
-		who, color := msg.SenderName, m.nick(msg.SenderName)
-		if msg.FromMe {
-			who, color = "you", t.Me
-		}
-		if ansi.StringWidthWc(who) > nickW {
-			who = cut(who, nickW)
-		}
-		if grouped {
-			who = ""
-		}
-		mark, markColor := ticks(msg.Status), t.Dim
-		if msg.Status == store.Read {
-			markColor = t.Search
-		}
-		head := m.sty(t.Dim, t.Bg).Render(" "+msg.TS.Format("15:04")+" ") + m.sty(markColor, t.Bg).Render(mark) +
-			m.sty(color, t.Bg).Render(strings.Repeat(" ", max(0, nickW-ansi.StringWidthWc(mark)-ansi.StringWidthWc(who)))+who) + m.sty("", t.Bg).Render(" ") + bar
-		for i, part := range strings.Split(ansi.WrapWc(msg.Text, textW, ""), "\n") {
-			body := m.sty(t.Fg, t.Bg).Render(part)
-			if i == 0 {
-				lines = append(lines, head+body)
-			} else {
-				lines = append(lines, indent+bar+body)
+		if m.cfg.Bubbles {
+			if !ruled {
+				lines = append(lines, "") // bubbles without a gap would look like one
 			}
+			lines = append(lines, m.bubble(msg, c.Group && !msg.FromMe && !grouped, w)...)
+		} else {
+			lines = append(lines, m.logMsg(msg, grouped, w)...)
 		}
 	}
 	// above the oldest message: how to get older ones, or that they're on the way
@@ -457,7 +447,91 @@ func (m *model) logLines(w, h int) []string {
 	return out
 }
 
-// ticks shows how far a message of mine got, in the space "you" leaves in the name column.
+// wrap breaks a message into rows of at most w cells. WrapWc can go over, at a hyphen for one,
+// and cutting such a row would hide text, so what is still too wide is broken again.
+func wrap(s string, w int) []string {
+	return strings.Split(ansi.HardwrapWc(ansi.WrapWc(s, w, ""), w, true), "\n")
+}
+
+// logMsg draws a message as in a chat log: time and name in columns, then the text.
+func (m *model) logMsg(msg store.Msg, grouped bool, w int) []string {
+	t := m.th()
+	indent := m.sty("", t.Bg).Render(strings.Repeat(" ", 1+5+1+nickW+1))
+	bar := m.sty(t.Faint, t.Bg).Render("│ ")
+	who, color := msg.SenderName, m.nick(msg.SenderName)
+	if msg.FromMe {
+		who, color = "you", t.Me
+	}
+	who = cut(who, nickW)
+	if grouped {
+		who = ""
+	}
+	mark := ticks(msg.Status)
+	head := m.sty(t.Dim, t.Bg).Render(" "+msg.TS.Format("15:04")+" ") + m.sty(m.tickColor(msg.Status), t.Bg).Render(mark) +
+		m.sty(color, t.Bg).Render(strings.Repeat(" ", max(0, nickW-ansi.StringWidthWc(mark)-ansi.StringWidthWc(who)))+who) + m.sty("", t.Bg).Render(" ") + bar
+	var lines []string
+	for i, part := range wrap(msg.Text, max(10, w-2-5-1-nickW-3)) {
+		if i > 0 {
+			head = indent + bar
+		}
+		lines = append(lines, head+m.sty(t.Fg, t.Bg).Render(part))
+	}
+	return lines
+}
+
+// bubble draws a message on its own background, mine on the right, with the time and ticks in
+// the last row. named puts the sender above it, for groups.
+func (m *model) bubble(msg store.Msg, named bool, w int) []string {
+	t := m.th()
+	bg := t.Bar
+	if msg.FromMe {
+		bg = t.MyBubble()
+	}
+	room := max(10, min(w*3/4, w-4)) - 2 // for the text, without the padding
+	rows := wrap(msg.Text, room)
+	at, mark := msg.TS.Format("15:04"), ticks(msg.Status)
+	if mark != "" {
+		at += " "
+	}
+	metaW := ansi.StringWidthWc(at + mark)
+	width := 0
+	for i := range rows {
+		rows[i] = cut(rows[i], room)
+		width = max(width, ansi.StringWidthWc(rows[i]))
+	}
+	if last := ansi.StringWidthWc(rows[len(rows)-1]); last+2+metaW <= room {
+		width = max(width, last+2+metaW)
+	} else { // no room next to the text
+		rows = append(rows, "")
+		width = max(width, metaW)
+	}
+	left := m.sty("", t.Bg).Render(" ")
+	if msg.FromMe {
+		left = m.sty("", t.Bg).Render(strings.Repeat(" ", max(0, w-1-width-2)))
+	}
+	var lines []string
+	if named {
+		lines = append(lines, left+m.sty(m.nick(msg.SenderName), t.Bg).Bold(true).Render(cut(msg.SenderName, room)))
+	}
+	for i, row := range rows {
+		gap, meta := width-ansi.StringWidthWc(row), ""
+		if i == len(rows)-1 {
+			gap -= metaW
+			meta = m.sty(t.Dim, bg).Render(at) + m.sty(m.tickColor(msg.Status), bg).Render(mark)
+		}
+		lines = append(lines, left+m.sty(t.Fg, bg).Render(" "+row+strings.Repeat(" ", max(0, gap)))+meta+m.sty("", bg).Render(" "))
+	}
+	return lines
+}
+
+func (m *model) tickColor(s store.Status) string {
+	if s == store.Read {
+		return m.th().Search
+	}
+	return m.th().Dim
+}
+
+// ticks shows how far a message of mine got.
 func ticks(s store.Status) string {
 	switch s {
 	case store.Sent:
@@ -579,7 +653,7 @@ func (m *model) statusBar() string {
 // keys that work in the bottom one, lit in the mode's colour while typing.
 func (m *model) inputBox() string {
 	t := m.th()
-	title, hint, color := "Message", "i write · ? keys", t.Border
+	title, hint, color := "Message", "i write · : commands · ? keys", t.Border
 	if c := m.openChatPtr(); c != nil {
 		title = "Message to " + c.Name
 	}
@@ -587,7 +661,7 @@ func (m *model) inputBox() string {
 	case "INSERT":
 		hint, color = "Enter send · Alt-Enter new line · Esc stop writing", t.Modes[m.mode]
 	case "COMMAND":
-		title, hint, color = "Command", "Enter run · Esc cancel", t.Modes[m.mode]
+		title, hint, color = "Command", "Tab choose · Enter run · Esc cancel", t.Modes[m.mode]
 	case "SEARCH":
 		title, hint, color = "Search chats", "Enter select · Esc cancel", t.Modes[m.mode]
 	}

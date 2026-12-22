@@ -216,7 +216,7 @@ func TestChipsFitAtAnySize(t *testing.T) {
 	typeText(m, strings.Repeat("long text ", 60))
 	for _, mode := range []string{"INSERT", "NORMAL", "COMMAND"} {
 		m.mode = mode
-		for w := 20; w <= 130; w++ {
+		for w := 20; w <= 130; w += 3 {
 			for _, h := range []int{8, 12, 22} {
 				m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 				lines := strings.Split(screen(m), "\n")

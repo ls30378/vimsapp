@@ -45,7 +45,7 @@ var keymap = [][2]string{
 	{"h", "back to chat list"}, {"Space e", "show / hide chat list"}, {"Space i", "show / hide info panel"},
 	{"Space t", "pick colour theme"}, {"T", "next colour theme"}, {"J / K", "next / previous chat"},
 	{"i", "write a message (INSERT)"}, {"Alt-Enter", "new line (or Ctrl-j)"}, {":smi", "emoji while writing: Tab, Enter"}, {":history", "older messages (or k at the top)"}, {"Esc", "back to NORMAL"}, {"/", "search chats"},
-	{":", "command  :3  :b ana  :read  :q"}, {":colo", ":colo nord  :set nolist"}, {":set", ":set preview  :set nonotify"},
+	{":", "all commands, type to search"}, {":3", "open chat 3"},
 	{"Ctrl-d / u", "scroll half page"}, {"?", "toggle this help"},
 }
 
@@ -101,6 +101,8 @@ type model struct {
 	outbox      []outFile                // being sent, one at a time: the first is on its way
 
 	newFrom   string          // ID of the open chat's first unread message when it was opened
+	cmdChats  []*store.Chat   // the chats as listed when ":" was pressed: new messages must not move them
+	cmdSel    int             // highlighted row of the command list, -1 for none
 	maxScroll int             // how far the open chat can scroll up, as last drawn
 	atTop     bool            // the open chat is scrolled to its oldest message
 	histDone  map[string]bool // chats whose start has been reached

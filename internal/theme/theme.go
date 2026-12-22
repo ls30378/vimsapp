@@ -3,6 +3,7 @@ package theme
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -53,6 +54,7 @@ type Config struct {
 	Theme    string                     `json:"theme"`
 	ShowList bool                       `json:"show_list"`
 	ShowInfo bool                       `json:"show_info"`
+	Bubbles  bool                       `json:"bubbles"` // messages as bubbles, mine on the right
 	Preview  bool                       `json:"preview"` // the last message under each chat's name
 	Notify   bool                       `json:"notify"`  // desktop notifications for new messages
 	Themes   map[string]json.RawMessage `json:"themes,omitempty"`
@@ -141,4 +143,22 @@ func (c *Config) LoadThemes() (map[string]Theme, []string, error) {
 	}
 	sort.Strings(custom)
 	return out, append(order, custom...), nil
+}
+
+// MyBubble is the background of my messages: a hint of the colour my name has. A theme with
+// colours not written as #rrggbb gets its selection background.
+func (t Theme) MyBubble() string {
+	var me, bg [3]int
+	if len(t.Me) != 7 || len(t.Bg) != 7 {
+		return t.SelBg
+	}
+	for s, c := range map[string]*[3]int{t.Me: &me, t.Bg: &bg} {
+		if _, err := fmt.Sscanf(s, "#%02x%02x%02x", &c[0], &c[1], &c[2]); err != nil {
+			return t.SelBg
+		}
+	}
+	for i := range bg {
+		bg[i] += (me[i] - bg[i]) / 4
+	}
+	return fmt.Sprintf("#%02x%02x%02x", bg[0], bg[1], bg[2])
 }

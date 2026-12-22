@@ -27,3 +27,19 @@ func TestCustomThemeWithoutNickColours(t *testing.T) {
 		t.Fatal("empty nicks should fall back to the base theme")
 	}
 }
+
+func TestMyBubble(t *testing.T) {
+	for id, th := range Builtin {
+		if got := th.MyBubble(); len(got) != 7 || got == th.Bg || got == th.Bar {
+			t.Errorf("%s: %q", id, got)
+		}
+	}
+	if got := (Theme{Me: "#ff0000", Bg: "#000000"}).MyBubble(); got != "#3f0000" {
+		t.Errorf("got %q", got)
+	}
+	for _, me := range []string{"", "2", "#zzzzzz"} {
+		if got := (Theme{Me: me, Bg: "#000000", SelBg: "#111111"}).MyBubble(); got != "#111111" {
+			t.Errorf("%q gave %q", me, got)
+		}
+	}
+}
