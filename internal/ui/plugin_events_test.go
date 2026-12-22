@@ -200,3 +200,28 @@ func TestStatusBarHasRoomForWhatFits(t *testing.T) {
 		}
 	}
 }
+
+func TestPluginNotifications(t *testing.T) {
+	t.Parallel()
+	p := turnOn(t, `"notify"`, `vimsapp.command("ring", "x", function(s) vimsapp.notify("Ana\n", s) print("done " .. s) end)`)
+	var shown []string // appended to by one command at a time
+	got := make(chan string, 10)
+	p.notify = func(title, body string) error { got <- title + "|" + body; return nil }
+	p.until("the command", func() bool { return len(p.plug.cmds) == 1 })
+	ring := func(s string) {
+		p.command("ring " + s)
+		p.until(s, func() bool { return strings.Contains(strings.Join(p.plug.mgr.Log("ev"), "\n"), "> done "+s) })
+	}
+	ring("one")
+	shown = append(shown, <-got)
+	ring("two") // too soon
+	p.plug.rang["ev"] = time.Time{}
+	p.cfg.Notify = false
+	ring("three")
+	p.cfg.Notify = true
+	ring("four")
+	shown = append(shown, <-got)
+	if want := []string{"plugin ev: Ana|one", "plugin ev: Ana|four"}; !slices.Equal(shown, want) {
+		t.Fatalf("%q", shown)
+	}
+}

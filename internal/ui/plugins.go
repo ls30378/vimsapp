@@ -53,6 +53,7 @@ type plugins struct {
 	subRows []command            // must not move them while the user chooses. subRows follow ":plugin"
 	busy    map[string]bool      // being turned on or off
 	said    map[string]time.Time // when each plugin last showed something by itself
+	rang    map[string]time.Time // when each plugin last showed a notification
 
 	page string         // "" for none, "list", or "log " and a name
 	ask  *plugin.Plugin // waiting for the user's yes
@@ -95,7 +96,7 @@ func (m *model) enablePlugins(exe, dir string, send func(tea.Msg)) (func(), erro
 	if err != nil {
 		return nil, err // no plugin runs: what the user allowed is unknown
 	}
-	p := &plugins{dir: filepath.Join(dir, "plugins"), grants: grants, told: map[string]int64{}, busy: map[string]bool{}, said: map[string]time.Time{},
+	p := &plugins{dir: filepath.Join(dir, "plugins"), grants: grants, told: map[string]int64{}, busy: map[string]bool{}, said: map[string]time.Time{}, rang: map[string]time.Time{},
 		status: map[string]pluginStatus{}, changed: map[string]draftChange{}, ended: make(chan struct{})}
 	// onUI makes a function that plugins can ask for out of one that needs the model
 	onUI := func(do func(plugin.Call) (any, error)) plugin.Func {
@@ -127,6 +128,7 @@ func (m *model) enablePlugins(exe, dir string, send func(tea.Msg)) (func(), erro
 		"highlight": need(readPerm, onUI(func(c plugin.Call) (any, error) { return nil, m.highlight(c) })),
 		"messages":  need(readPerm, onUI(m.pluginMessages)),
 		"send":      need(sendPerm, onUI(func(c plugin.Call) (any, error) { return nil, m.pluginSend(c) })),
+		"notify":    need("notify", onUI(func(c plugin.Call) (any, error) { return nil, m.pluginNotify(c) })),
 		"command":   onUI(func(c plugin.Call) (any, error) { return nil, m.addPluginFunc(c, &p.cmds, m.commandFree) }),
 		"key":       onUI(func(c plugin.Call) (any, error) { return nil, m.addPluginFunc(c, &p.keys, m.keyFree) }),
 		"say": onUI(func(c plugin.Call) (any, error) {
@@ -150,6 +152,7 @@ func (m *model) enablePlugins(exe, dir string, send func(tea.Msg)) (func(), erro
 		}),
 	}
 	maps.Copy(funcs, plugin.NewStorage(dir).Funcs())
+	maps.Copy(funcs, plugin.Outside())
 	p.mgr = plugin.NewManager(exe, grants, funcs)
 	m.plug = p
 	return sync.OnceFunc(func() {
@@ -157,6 +160,25 @@ func (m *model) enablePlugins(exe, dir string, send func(tea.Msg)) (func(), erro
 		p.sayGoodbye(p.goodbyes(""))
 		p.mgr.Close()
 	}), nil
+}
+
+// pluginNotify is vimsapp.notify(title, text): a desktop notification that says which plugin it is
+// from. It does nothing if the user turned notifications off, or right after another one.
+func (m *model) pluginNotify(c plugin.Call) error {
+	var title, body string
+	if err := c.Decode(&title, &body); err != nil {
+		return err
+	}
+	title, body = brief(title, 80), brief(body, 200)
+	if title == "" {
+		return errors.New("needs a title")
+	}
+	if !m.cfg.Notify || time.Since(m.plug.rang[c.Plugin]) < 2*time.Second {
+		return nil
+	}
+	m.plug.rang[c.Plugin] = time.Now()
+	m.plug.next = m.show("plugin "+c.Plugin+": "+title, body)
+	return nil
 }
 
 // blanks are letters that look like a space, and the separator of vimsapp's own rows.

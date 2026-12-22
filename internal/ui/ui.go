@@ -501,10 +501,16 @@ func (m *model) alert(msg store.Msg) tea.Cmd {
 	if !m.cfg.Notify || c == nil || (!m.blurred && c.JID == m.openJID && m.focusOn == "chat") {
 		return nil
 	}
-	title, body, show := c.Name, msg.Text, m.notify
+	title, body := c.Name, msg.Text
 	if c.Group {
 		body = msg.SenderName + ": " + body
 	}
+	return m.show(title, body)
+}
+
+// show shows a desktop notification.
+func (m *model) show(title, body string) tea.Cmd {
+	show := m.notify
 	return func() tea.Msg {
 		if err := show(title, body); err != nil {
 			return notifyFailMsg{err}

@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/ls30378/vimsapp/internal/plugin"
@@ -116,6 +119,13 @@ func run() error {
 	}
 	p = tea.NewProgram(model, tea.WithAltScreen(), tea.WithReportFocus())
 	wa.SetSender(p.Send)
+	hangup := make(chan os.Signal, 1)
+	signal.Notify(hangup, syscall.SIGHUP)
+	go func() { // the terminal was closed: end as usual, so that plugins and their programs end too
+		<-hangup
+		time.AfterFunc(10*time.Second, func() { os.Exit(1) })
+		p.Quit()
+	}()
 
 	if *offline {
 		// browse the cache only
