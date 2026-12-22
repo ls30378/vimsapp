@@ -1,0 +1,146 @@
+// Package attach recognises files dropped on the terminal and decides how each is sent.
+package attach
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// MaxSize is the largest file that can be sent.
+const MaxSize = 100 << 20
+
+// Kind is how WhatsApp shows a file.
+type Kind int
+
+const (
+	Document Kind = iota
+	Image
+	Video
+	Audio
+)
+
+// File is a file ready to be sent.
+type File struct {
+	Path string
+	Name string
+	Size int64
+	Kind Kind
+	MIME string
+}
+
+// Path reports whether pasted text is a dropped file, and which. Terminals have no drop event:
+// they paste the file's path, plain (Alacritty), quoted, backslash-escaped or as a file:// link.
+// Only the absolute path of an existing regular file counts, so ordinary text stays text.
+func Path(pasted string) (string, bool) {
+	s := strings.TrimRight(pasted, " \r\n")
+	tries := []string{strings.TrimSuffix(pasted, " "), s} // as it is first: a name may contain anything
+	if n := len(s); n > 2 && (s[0] == '\'' || s[0] == '"') && s[n-1] == s[0] {
+		tries = append(tries, strings.ReplaceAll(s[1:n-1], `'\''`, `'`))
+	}
+	if u, err := url.Parse(s); err == nil && u.Scheme == "file" && (u.Host == "" || u.Host == "localhost") &&
+		u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" {
+		tries = append(tries, u.Path)
+	}
+	tries = append(tries, unescape(s))
+	for _, p := range tries {
+		if !filepath.IsAbs(p) {
+			continue
+		}
+		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+// unescape removes shell backslashes: "my\ file" is "my file".
+func unescape(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			i++
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+// Check looks at a file and says how it would be sent, or why it can't be.
+func Check(path string) (File, error) {
+	name := strings.ToValidUTF8(filepath.Base(path), "_")
+	st, err := os.Stat(path)
+	if err != nil {
+		return File{}, fmt.Errorf("%s: %w", name, reason(err))
+	}
+	switch {
+	case !st.Mode().IsRegular():
+		return File{}, fmt.Errorf("%s is not a file", name)
+	case st.Size() == 0:
+		return File{}, fmt.Errorf("%s is empty", name)
+	case st.Size() > MaxSize:
+		return File{}, fmt.Errorf("%s is too big: %s, the limit is %s", name, Size(st.Size()), Size(MaxSize))
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return File{}, fmt.Errorf("%s: %w", name, reason(err))
+	}
+	defer f.Close()
+	head := make([]byte, 512)
+	n, err := io.ReadFull(f, head)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return File{}, fmt.Errorf("%s: %w", name, reason(err))
+	}
+	kind, typ := detect(head[:n], name)
+	return File{Path: path, Name: name, Size: st.Size(), Kind: kind, MIME: typ}, nil
+}
+
+// reason drops the path from a file error: the message already starts with the name.
+func reason(err error) error {
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	return err
+}
+
+// detect goes by content, so a renamed file is still sent as what it is. Only formats phones
+// are known to show go as media; the rest are documents, which always arrive intact.
+func detect(head []byte, name string) (Kind, string) {
+	ext := strings.ToLower(filepath.Ext(name))
+	typ := http.DetectContentType(head)
+	switch {
+	case typ == "image/jpeg", typ == "image/png":
+		return Image, typ
+	case len(head) >= 12 && string(head[4:8]) == "ftyp" && (ext == ".m4a" || string(head[8:11]) == "M4A"):
+		return Audio, "audio/mp4" // looks like MP4 video otherwise
+	case typ == "video/mp4":
+		return Video, typ
+	case typ == "audio/mpeg", ext == ".mp3" && len(head) > 1 && head[0] == 0xff && head[1]&0xe0 == 0xe0:
+		return Audio, "audio/mpeg"
+	case typ == "application/ogg" && bytes.Contains(head, []byte("OpusHead")):
+		return Audio, "audio/ogg; codecs=opus"
+	}
+	if byExt := mime.TypeByExtension(ext); byExt != "" {
+		return Document, byExt // knows .docx, which looks like any zip
+	}
+	return Document, typ
+}
+
+// Size formats a file size for people: 2.1 MB.
+func Size(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f KB", float64(n)/(1<<10))
+	}
+	return fmt.Sprintf("%d B", n)
+}
