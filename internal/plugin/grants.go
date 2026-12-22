@@ -50,6 +50,14 @@ func (g *Grants) Enabled(m Manifest) bool {
 	return g.all[m.Name].Enabled && len(g.missing(m)) == 0
 }
 
+// On reports whether the user turned the plugin on, even if it can't run for now because it
+// wants something that isn't approved.
+func (g *Grants) On(name string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.all[name].Enabled
+}
+
 // Allowed reports whether the plugin is on, this version of it lists the permission, and the
 // user approved it. All three, so turning it off works at once, and an update can't go on using something its list no longer shows.
 func (g *Grants) Allowed(m Manifest, perm string) bool {

@@ -43,6 +43,35 @@ var (
 	hostRE    = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
 )
 
+// ValidName reports whether a plugin can have this name, which is also its folder's.
+func ValidName(name string) bool {
+	return nameRE.MatchString(name) && name != "vimsapp" && name != "whatsapp" // it is shown before what the plugin says
+}
+
+// Find reads all plugins in dir, by name. bad has the folders that can't be used, and why.
+func Find(dir string) (good map[string]*Plugin, bad map[string]error) {
+	good, bad = map[string]*Plugin{}, map[string]error{}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			bad[filepath.Base(dir)] = err
+		}
+		return good, bad
+	}
+	for _, e := range entries {
+		path := filepath.Join(dir, e.Name())
+		if fi, err := os.Stat(path); strings.HasPrefix(e.Name(), ".") || (err == nil && !fi.IsDir()) {
+			continue
+		}
+		if p, err := Read(path); err != nil { // the folder may be a link, for a plugin being written
+			bad[e.Name()] = err
+		} else {
+			good[p.Name] = p
+		}
+	}
+	return good, bad
+}
+
 // fixed are the permissions without a value, in the words the user is asked with.
 var fixed = map[string]string{
 	"messages.read": "read your chats, including new messages",
@@ -147,8 +176,8 @@ func parseManifest(b []byte) (Manifest, error) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		return m, err
 	}
-	if !nameRE.MatchString(m.Name) {
-		return m, fmt.Errorf("bad name %q: use a-z, 0-9 and -", text.CleanLine(m.Name))
+	if !ValidName(m.Name) {
+		return m, fmt.Errorf("bad name %q: use a-z, 0-9 and -, but not the name of the app", text.CleanLine(m.Name))
 	}
 	m.Version, m.Description = text.CleanLine(m.Version), text.CleanLine(m.Description)
 	if len(m.Version) > 40 || len(m.Description) > 200 {

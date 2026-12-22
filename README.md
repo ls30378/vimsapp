@@ -58,6 +58,7 @@ vimsapp used to be called wa-tui. On first start it moves `~/.local/share/wa-tui
 | `/` | search chats |
 | `Space e` | show / hide chat list |
 | `Space i` | show / hide info panel |
+| `Space p` | keys that plugins have added |
 | `Space t` | theme picker (live preview, `Enter` keep, `Esc` cancel) |
 | `T` | next theme |
 | `Ctrl-d` / `Ctrl-u` | scroll half a page |
@@ -71,6 +72,7 @@ vimsapp used to be called wa-tui. On first start it moves `~/.local/share/wa-tui
 | `:set bubbles`, `:set nobubbles` | messages as chat bubbles, yours on the right, instead of the compact log (off by default) |
 | `:set preview`, `:set nopreview` | the last message and its time under each chat (off by default) |
 | `:set notify`, `:set nonotify` | desktop notifications on / off |
+| `:plugin` | list plugins; `:plugin enable`, `disable` or `log` and a name |
 | `:q`, `Ctrl-c` | quit |
 
 ## Ticks

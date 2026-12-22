@@ -45,7 +45,7 @@ var keymap = [][2]string{
 	{"h", "back to chat list"}, {"Space e", "show / hide chat list"}, {"Space i", "show / hide info panel"},
 	{"Space t", "pick colour theme"}, {"T", "next colour theme"}, {"J / K", "next / previous chat"},
 	{"i", "write a message (INSERT)"}, {"Alt-Enter", "new line (or Ctrl-j)"}, {":smi", "emoji while writing: Tab, Enter"}, {":history", "older messages (or k at the top)"}, {"Esc", "back to NORMAL"}, {"/", "search chats"},
-	{":", "all commands, type to search"}, {":3", "open chat 3"},
+	{":", "all commands, type to search"}, {":3", "open chat 3"}, {"Space p", "keys from plugins"}, {":plugin", "plugins"},
 	{"Ctrl-d / u", "scroll half page"}, {"?", "toggle this help"},
 }
 
@@ -81,6 +81,7 @@ type model struct {
 	help    bool
 	status  string
 	leader  bool
+	leaderP bool // Space p was pressed: the next key is a plugin's
 	pendG   bool
 	pick    int
 	prevTh  string
@@ -106,6 +107,8 @@ type model struct {
 	maxScroll int             // how far the open chat can scroll up, as last drawn
 	atTop     bool            // the open chat is scrolled to its oldest message
 	histDone  map[string]bool // chats whose start has been reached
+
+	plug *plugins // nil if plugins can't be used
 
 	notify     func(title, body string) error
 	blurred    bool // the terminal said it lost focus; stays false if it never reports focus
@@ -133,7 +136,7 @@ func newModel(wa Backend, st *store.Store, cfg *theme.Config, themes map[string]
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(func() tea.Msg { return whatsapp.ReloadMsg{} }, tick())
+	return tea.Batch(func() tea.Msg { return whatsapp.ReloadMsg{} }, tick(), func() tea.Msg { return pluginsStartMsg{} })
 }
 
 func (m *model) th() theme.Theme { return m.themes[m.cfg.Theme] }
@@ -442,6 +445,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notifyWarn = true
 			m.status = "notifications: " + text.CleanLine(msg.err.Error()) + " · ringing the bell instead"
 		}
+	case pluginsStartMsg, pluginsChangedMsg, pluginDoneMsg, pluginCallMsg:
+		return m, m.updatePlugins(msg)
 	case tea.FocusMsg:
 		m.blurred = false
 	case tea.BlurMsg:

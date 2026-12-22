@@ -131,6 +131,9 @@ func (m *model) render() string {
 	showList := m.cfg.ShowList && m.w >= listW+1+30
 	showInfo := (m.cfg.ShowInfo || m.mode == "THEME") && m.w >= 90
 	midH := m.logHeight()
+	if page := m.pluginPage(midH); page != nil {
+		return m.frame([][]string{page}, []int{m.w}, midH)
+	}
 	if m.cfg.ShowList && !showList && m.focusOn == "list" {
 		// too narrow for list and messages side by side: show the list alone, like a phone,
 		// until a chat is opened (h brings it back)

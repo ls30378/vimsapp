@@ -20,8 +20,17 @@ type command struct {
 	care bool   // runs only when typed in full or highlighted, never because a search found it
 }
 
-// commands lists what can be run now. A setting appears once, as the command that flips it.
+// commands lists what can be run now.
 func (m *model) commands() []command {
+	rows := m.builtinCommands()
+	if m.plug != nil {
+		rows = append(rows, m.plug.rows...)
+	}
+	return rows
+}
+
+// builtinCommands are vimsapp's own. A setting appears once, as the command that flips it.
+func (m *model) builtinCommands() []command {
 	flip := func(name, desc string, on bool) command {
 		if on {
 			return command{cmd: "set no" + name, desc: desc + " · now on", also: "set " + name}
@@ -41,6 +50,7 @@ func (m *model) commands() []command {
 		{cmd: "help", desc: "all keys"},
 		{cmd: "q", desc: "quit", also: "exit", care: true},
 		{cmd: "q!", desc: "quit even while files are being sent", also: "exit", care: true},
+		{cmd: "plugin", desc: "plugins: list, turn on and off, logs", also: "extension addon"},
 	}
 }
 
@@ -54,6 +64,11 @@ func (m *model) menu() []command {
 			rows, find = nil, rest
 			for _, c := range m.cmdChats { // in a fixed order, but with the numbers ":3" would use now
 				rows = append(rows, command{cmd: strconv.Itoa(m.indexOf(c.JID) + 1), desc: text.CleanLine(c.Name), jid: c.JID})
+			}
+		case "plugin":
+			rows, find = nil, rest
+			if m.plug != nil {
+				rows = slices.Clone(m.plug.subRows)
 			}
 		case "colo", "colorscheme":
 			rows, find = nil, rest
@@ -87,8 +102,13 @@ func (m *model) known(typed string) bool {
 	if _, err := strconv.Atoi(typed); err == nil {
 		return true
 	}
+	if _, _, ok := m.pluginCommand(typed); ok {
+		return true
+	}
 	name, rest, _ := strings.Cut(typed, " ")
 	switch name {
+	case "plugin", "plugins":
+		return true // execPlugin says what is missing
 	case "colo", "colorscheme":
 		_, ok := m.themes[strings.TrimSpace(rest)]
 		return ok || rest == ""

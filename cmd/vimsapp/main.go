@@ -102,7 +102,19 @@ func run() error {
 
 	wa := whatsapp.New(cli, st, logger)
 	linking := cli.Store.ID == nil && !*offline
-	p := tea.NewProgram(ui.New(wa, st, cfg, themes, order, linking), tea.WithAltScreen(), tea.WithReportFocus())
+	var p *tea.Program
+	model := ui.New(wa, st, cfg, themes, order, linking)
+	exe, err := os.Executable()
+	if err == nil {
+		var stop func()
+		if stop, err = ui.EnablePlugins(model, exe, confDir, func(m tea.Msg) { p.Send(m) }); err == nil {
+			defer stop()
+		}
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "vimsapp: plugins are off: %v\n", err)
+	}
+	p = tea.NewProgram(model, tea.WithAltScreen(), tea.WithReportFocus())
 	wa.SetSender(p.Send)
 
 	if *offline {

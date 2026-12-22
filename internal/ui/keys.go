@@ -20,6 +20,9 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		}
 		return nil
 	}
+	if used, cmd := m.keyPluginPage(k, s); used {
+		return cmd
+	}
 	if k.Paste && (m.mode == "NORMAL" || m.mode == "INSERT") {
 		if path, ok := attach.Path(string(k.Runes)); ok {
 			return m.attachFile(path)
@@ -184,6 +187,11 @@ func (m *model) keyTheme(s string) tea.Cmd {
 
 func (m *model) keyNormal(s string) tea.Cmd {
 	list := m.focusOn == "list" && m.cfg.ShowList
+	if m.leaderP {
+		m.leaderP, m.status = false, ""
+		m.pluginKey(s)
+		return nil
+	}
 	if m.leader {
 		m.leader, m.status = false, ""
 		switch s {
@@ -192,6 +200,9 @@ func (m *model) keyNormal(s string) tea.Cmd {
 		case "i":
 			m.cfg.ShowInfo = !m.cfg.ShowInfo
 			m.saveCfg()
+		case "p":
+			m.status = m.pluginKeyHint()
+			m.leaderP = m.plug != nil && len(m.plug.keys) > 0
 		case "t":
 			m.mode, m.prevTh, m.help = "THEME", m.cfg.Theme, false
 			for i, id := range m.themeIDs {
@@ -257,7 +268,7 @@ func (m *model) keyNormal(s string) tea.Cmd {
 	case "h", "left":
 		m.focusOn, m.cfg.ShowList = "list", true
 	case " ":
-		m.leader, m.status = true, "<leader>  e list · i info · t theme"
+		m.leader, m.status = true, "<leader>  e list · i info · t theme · p plugins"
 	case "tab":
 		if m.cfg.ShowList {
 			if m.focusOn == "list" {
@@ -289,6 +300,7 @@ func (m *model) keyNormal(s string) tea.Cmd {
 	case ":":
 		m.mode, m.cmd, m.cmdSel, m.help = "COMMAND", nil, -1, false
 		m.cmdChats = slices.Clone(m.chats)
+		m.listPlugins()
 	case "/":
 		m.mode, m.cmd, m.filter, m.focusOn, m.cfg.ShowList, m.help = "SEARCH", nil, "", "list", true, false
 	case "?":
@@ -301,7 +313,15 @@ func (m *model) keyNormal(s string) tea.Cmd {
 
 func (m *model) exec(c string) tea.Cmd {
 	c = strings.TrimSpace(c)
+	if f, arg, ok := m.pluginCommand(c); ok {
+		m.runPlugin(f, arg)
+		return nil
+	}
 	switch {
+	case c == "plugin" || c == "plugins":
+		return m.execPlugin("")
+	case strings.HasPrefix(c, "plugin "):
+		return m.execPlugin(strings.TrimSpace(c[len("plugin "):]))
 	case c == "q!" || c == "qa!":
 		return tea.Quit
 	case c == "q" || c == "qa" || c == "wq":

@@ -53,6 +53,7 @@ func TestReadRefusesBadPlugins(t *testing.T) {
 		"no manifest":     {files: map[string]string{"init.lua": ""}},
 		"no init":         {files: map[string]string{"plugin.json": ok}},
 		"other name":      {files: map[string]string{"plugin.json": `{"name":"other"}`, "init.lua": ""}},
+		"app as name":     {files: map[string]string{"plugin.json": `{"name":"vimsapp"}`, "init.lua": ""}},
 		"path as name":    {files: map[string]string{"plugin.json": `{"name":"../song"}`, "init.lua": ""}},
 		"unknown right":   {files: map[string]string{"plugin.json": `{"name":"song","permissions":["everything"]}`, "init.lua": ""}},
 		"too many rights": {files: map[string]string{"plugin.json": `{"name":"song","permissions":["run:a` + strings.Join(strings.Split("bcdefghijklmnopqrstuvwxyz", ""), `","run:`) + `"]}`, "init.lua": ""}},
