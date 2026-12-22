@@ -81,7 +81,7 @@ func (m *model) sendingStatus() string {
 // sentStatus updates the status after something was sent. Only a "sending" status is replaced:
 // word of an earlier failure must stay until the user has seen it.
 func (m *model) sentStatus() {
-	if strings.HasPrefix(m.status, "sending ") || m.status == "sending…" {
+	if s := strings.TrimPrefix(m.status, "still "); strings.HasPrefix(s, "sending") {
 		m.status = m.sendingStatus()
 	}
 }

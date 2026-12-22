@@ -247,7 +247,7 @@ func TestQuittingWaitsForFiles(t *testing.T) {
 		t.Fatal(":q! should always quit")
 	}
 	m.Update(sent(ana, "1"))
-	if m.exec("q") == nil {
+	if m.exec("q") == nil || m.status != "" {
 		t.Fatal("nothing left to wait for")
 	}
 }

@@ -83,8 +83,8 @@ func keepSegment(marker byte, body []byte) bool {
 
 // Orientation reads how a JPEG must be turned to be upright: 1 (as it is) to 8, as in EXIF.
 func Orientation(data []byte) int {
-	for i := 2; i+4 <= len(data) && data[i] == 0xff && data[i+1] != 0xda; {
-		if data[i+1] == 0xff {
+	for i := 2; i+4 <= len(data) && (data[i] != 0xff || data[i+1] != 0xda); {
+		if data[i] != 0xff || data[i+1] == 0xff {
 			i++
 			continue
 		}
@@ -157,13 +157,16 @@ func stripPNG(data []byte) ([]byte, error) {
 // the rest of the file refers to positions in it.
 func stripMP4(data []byte) ([]byte, error) {
 	out := bytes.Clone(data)
-	if err := blankBoxes(out); err != nil {
+	if err := blankBoxes(out, 0); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func blankBoxes(b []byte) error {
+func blankBoxes(b []byte, depth int) error {
+	if depth > 3 { // moov, trak, mdia: real files go no deeper
+		return errDamaged
+	}
 	for len(b) >= 8 {
 		size, head := uint64(binary.BigEndian.Uint32(b)), uint64(8)
 		switch size {
@@ -192,7 +195,7 @@ func blankBoxes(b []byte) error {
 				clear(body[4:min(4+n, len(body))])
 			}
 		case "moov", "trak", "mdia":
-			if err := blankBoxes(body); err != nil {
+			if err := blankBoxes(body, depth+1); err != nil {
 				return err
 			}
 		}

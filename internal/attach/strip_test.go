@@ -51,7 +51,7 @@ func TestStripJPEG(t *testing.T) {
 	for _, o := range []uint16{1, 6, 8} {
 		for _, order := range []binary.AppendByteOrder{binary.BigEndian, binary.LittleEndian} {
 			icc := segment(0xe2, "ICC_PROFILE\x00\x01\x01colours")
-			photo := "\xff\xd8" + segment(0xe1, exif(order, o)) + segment(0xe1, "http://ns.adobe.com/xap/1.0/\x00"+secret) + icc +
+			photo := "\xff\xd8\x00\x00" + segment(0xe1, exif(order, o)) + segment(0xe1, "http://ns.adobe.com/xap/1.0/\x00"+secret) + icc +
 				segment(0xe2, "MPF\x00"+secret) + segment(0xed, "Photoshop"+secret) + segment(0xfe, secret) + plain.String()[2:] + secret
 			out, err := Strip(Image, "image/jpeg", []byte(photo))
 			if err != nil {
