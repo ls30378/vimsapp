@@ -238,9 +238,14 @@ func textOf(m *waE2E.Message) string {
 	case m.GetVideoMessage() != nil:
 		return withCaption("[video]", m.GetVideoMessage().GetCaption())
 	case m.GetAudioMessage() != nil:
+		if !m.GetAudioMessage().GetPTT() {
+			return "[audio]"
+		}
 		return "[voice message]"
+	case m.GetDocumentWithCaptionMessage().GetMessage() != nil:
+		return textOf(m.GetDocumentWithCaptionMessage().GetMessage())
 	case m.GetDocumentMessage() != nil:
-		return "[document] " + m.GetDocumentMessage().GetFileName()
+		return withCaption("[document] "+m.GetDocumentMessage().GetFileName(), m.GetDocumentMessage().GetCaption())
 	case m.GetStickerMessage() != nil:
 		return "[sticker]"
 	case m.GetContactMessage() != nil:
@@ -401,16 +406,25 @@ func (w *Client) Send(chat, typed string) tea.Cmd {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		resp, err := w.cli.SendMessage(ctx, jid, &waE2E.Message{Conversation: proto.String(typed)})
+		m, err := w.deliver(ctx, chat, jid, &waE2E.Message{Conversation: proto.String(typed)})
 		if err != nil {
 			return SentMsg{Chat: chat, Text: typed, Err: err}
 		}
-		m := store.Msg{Chat: chat, ID: resp.ID, Sender: w.cli.Store.GetJID().ToNonAD().String(), SenderName: "you", FromMe: true, TS: resp.Timestamp, Text: text.Clean(typed)}
-		if _, err := w.st.SaveMsgs([]store.Msg{m}); err != nil {
-			w.log.Errorf("save sent message: %v", err)
-		}
 		return SentMsg{M: m}
 	}
+}
+
+// deliver sends a message and stores it as it will be shown.
+func (w *Client) deliver(ctx context.Context, chat string, jid types.JID, msg *waE2E.Message) (store.Msg, error) {
+	resp, err := w.cli.SendMessage(ctx, jid, msg)
+	if err != nil {
+		return store.Msg{}, err
+	}
+	m := store.Msg{Chat: chat, ID: resp.ID, Sender: w.cli.Store.GetJID().ToNonAD().String(), SenderName: "you", FromMe: true, TS: resp.Timestamp, Text: text.Clean(textOf(msg))}
+	if _, err := w.st.SaveMsgs([]store.Msg{m}); err != nil {
+		w.log.Errorf("save sent message: %v", err)
+	}
+	return m, nil
 }
 
 // MarkRead sends read receipts for the given incoming messages. The caller resets the

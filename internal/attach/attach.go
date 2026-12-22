@@ -27,6 +27,9 @@ const (
 	Audio
 )
 
+// HasCaption says whether WhatsApp shows text together with this kind of file.
+func (k Kind) HasCaption() bool { return k != Audio }
+
 // File is a file ready to be sent.
 type File struct {
 	Path string
