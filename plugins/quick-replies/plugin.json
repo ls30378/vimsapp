@@ -1,0 +1,6 @@
+{
+  "name": "quick-replies",
+  "version": "1.0.0",
+  "description": "Write ;name and Enter to get a text you saved.",
+  "permissions": ["messages.read"]
+}

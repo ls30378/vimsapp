@@ -108,6 +108,22 @@ Add your own under `themes`. A theme starts as a copy of its `base` (default `wh
 
 Keys: `bg panel bar fg dim faint border active sel_bg open_bg me unread warn search mode_fg`, `modes` (`NORMAL INSERT COMMAND SEARCH THEME`) and `nicks` (list of colours for names in groups).
 
+## Plugins
+
+Plugins are small Lua programs. Each one runs apart from vimsapp, is off until you turn it on, and first shows what it wants to be allowed to do. Two come with the source, as examples to start your own from:
+
+- [`theme-example`](plugins/theme-example/init.lua) adds a theme.
+- [`quick-replies`](plugins/quick-replies/init.lua) turns `;name` in a message into a text you saved.
+
+To use one, copy it to vimsapp's plugin folder and turn it on:
+
+```sh
+mkdir -p ~/.config/vimsapp/plugins
+cp -r plugins/quick-replies ~/.config/vimsapp/plugins/
+```
+
+Then run `:plugin enable quick-replies` in vimsapp. Your texts go in `~/.config/vimsapp/plugin-settings/quick-replies.json`; the top of the plugin's `init.lua` shows how to write them.
+
 ## Not yet
 
 Media download/preview, replies/quotes, reactions, edits/deletes.
@@ -127,8 +143,10 @@ internal/store/      SQLite cache of messages and chats
 internal/ui/         Bubble Tea model, keys, view, emoji picker, debug log
 internal/notify/     desktop notifications
 internal/attach/     recognises dropped files and how to send them
+internal/plugin/     plugins: their processes, permissions, storage and installing
 internal/theme/      themes and the config file
 internal/text/       Clean: makes message text safe and predictable to draw
+plugins/             example plugins
 ```
 
 ## Licence
