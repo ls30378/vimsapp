@@ -645,6 +645,7 @@ func (m *model) statusBar() string {
 		left += m.sty(t.Unread, t.Bar).Render(fmt.Sprintf("● %d unread", unread))
 	}
 	mode := m.sty(t.ModeFg, t.Modes[m.mode]).Bold(true).Render(" " + m.mode + " ")
+	left += m.pluginStatusBar(m.w - ansi.StringWidthWc(left) - ansi.StringWidthWc(mode))
 	gap := m.w - ansi.StringWidthWc(left) - ansi.StringWidthWc(mode)
 	if gap < 1 {
 		return m.fit(left, m.w-ansi.StringWidthWc(mode), t.Bar) + mode

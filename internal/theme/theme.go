@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 )
 
@@ -111,30 +112,12 @@ func (c *Config) LoadThemes() (map[string]Theme, []string, error) {
 	order := append([]string{}, Order...)
 	var custom []string
 	for id, raw := range c.Themes {
-		var head struct {
-			Base string `json:"base"`
-		}
-		_ = json.Unmarshal(raw, &head)
-		base, ok := Builtin[head.Base]
-		if !ok {
-			base = Builtin["whatsapp"]
-		}
-		t := base
-		t.Modes = map[string]string{}
-		for k, v := range base.Modes {
-			t.Modes[k] = v
-		}
-		t.Label = id
-		if err := json.Unmarshal(raw, &t); err != nil {
+		t, err := Custom(raw)
+		if err != nil {
 			return nil, nil, err
 		}
-		if len(t.Nicks) == 0 {
-			t.Nicks = base.Nicks
-		}
-		for k, v := range base.Modes {
-			if t.Modes[k] == "" {
-				t.Modes[k] = v
-			}
+		if t.Label == "" {
+			t.Label = id
 		}
 		if _, exists := Builtin[id]; !exists {
 			custom = append(custom, id)
@@ -143,6 +126,54 @@ func (c *Config) LoadThemes() (map[string]Theme, []string, error) {
 	}
 	sort.Strings(custom)
 	return out, append(order, custom...), nil
+}
+
+// Custom reads a theme that lists only what differs from its "base".
+func Custom(raw json.RawMessage) (Theme, error) {
+	var head struct {
+		Base string `json:"base"`
+	}
+	_ = json.Unmarshal(raw, &head)
+	base, ok := Builtin[head.Base]
+	if !ok {
+		base = Builtin["whatsapp"]
+	}
+	t := base
+	t.Label, t.Nicks, t.Modes = "", nil, map[string]string{} // not shared with the base
+	if err := json.Unmarshal(raw, &t); err != nil {
+		return t, err
+	}
+	if len(t.Nicks) == 0 {
+		t.Nicks = base.Nicks
+	}
+	if t.Modes == nil { // the theme says null
+		t.Modes = map[string]string{}
+	}
+	for k, v := range base.Modes {
+		if t.Modes[k] == "" {
+			t.Modes[k] = v
+		}
+	}
+	return t, nil
+}
+
+var hexRE = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+// Check reports a colour that isn't written as #rrggbb.
+func (t Theme) Check() error {
+	all := append([]string{t.Bg, t.Panel, t.Bar, t.Fg, t.Dim, t.Faint, t.Border, t.Active, t.SelBg, t.OpenBg, t.Me, t.Unread, t.Warn, t.Search, t.ModeFg}, t.Nicks...)
+	for _, c := range t.Modes {
+		all = append(all, c)
+	}
+	if len(all) > 100 {
+		return errors.New("too many colours")
+	}
+	for _, c := range all {
+		if !hexRE.MatchString(c) {
+			return fmt.Errorf("a colour is written as #rrggbb, not %.20q", c)
+		}
+	}
+	return nil
 }
 
 // MyBubble is the background of my messages: a hint of the colour my name has. A theme with

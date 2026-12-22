@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -30,6 +32,15 @@ type plugins struct {
 	told   map[string]int64 // the run of each plugin whose failure was shown
 	cmds   []pluginFunc
 	keys   []pluginFunc
+
+	themes    []pluginTheme
+	status    map[string]pluginStatus // by plugin
+	events    []pluginEvent
+	timers    []pluginTimer
+	lastTimer int
+	seen      []string      // the last messages plugins were told about
+	ticking   bool          // a pluginTickMsg is on its way
+	ended     chan struct{} // closed when the interface has ended
 
 	rows    []command            // of the command list, as they were when ":" was pressed: a plugin
 	subRows []command            // must not move them while the user chooses. subRows follow ":plugin"
@@ -77,7 +88,8 @@ func (m *model) enablePlugins(exe, dir string, send func(tea.Msg)) (func(), erro
 	if err != nil {
 		return nil, err // no plugin runs: what the user allowed is unknown
 	}
-	p := &plugins{dir: filepath.Join(dir, "plugins"), grants: grants, told: map[string]int64{}, busy: map[string]bool{}, said: map[string]time.Time{}}
+	p := &plugins{dir: filepath.Join(dir, "plugins"), grants: grants, told: map[string]int64{}, busy: map[string]bool{}, said: map[string]time.Time{},
+		status: map[string]pluginStatus{}, ended: make(chan struct{})}
 	// onUI makes a function that plugins can ask for out of one that needs the model
 	onUI := func(do func(plugin.Call) (any, error)) plugin.Func {
 		return plugin.Func{Perm: plugin.Free, Do: func(ctx context.Context, c plugin.Call) (any, error) {
@@ -86,12 +98,21 @@ func (m *model) enablePlugins(exe, dir string, send func(tea.Msg)) (func(), erro
 			select {
 			case r := <-msg.reply:
 				return r.v, r.err
+			case <-p.ended:
+				return nil, nil // nobody will see it, and what else the plugin does while quitting should work
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
 		}}
 	}
-	p.mgr = plugin.NewManager(exe, grants, map[string]plugin.Func{
+	on := onUI(func(c plugin.Call) (any, error) { return nil, p.on(c) })
+	on.Perm = eventPerm
+	funcs := map[string]plugin.Func{
+		"on":      on,
+		"every":   onUI(func(c plugin.Call) (any, error) { return p.every(c) }),
+		"cancel":  onUI(func(c plugin.Call) (any, error) { return nil, p.cancel(c) }),
+		"theme":   onUI(func(c plugin.Call) (any, error) { return nil, m.addPluginTheme(c) }),
+		"status":  onUI(func(c plugin.Call) (any, error) { return nil, p.setPluginStatus(c) }),
 		"command": onUI(func(c plugin.Call) (any, error) { return nil, m.addPluginFunc(c, &p.cmds, m.commandFree) }),
 		"key":     onUI(func(c plugin.Call) (any, error) { return nil, m.addPluginFunc(c, &p.keys, m.keyFree) }),
 		"say": onUI(func(c plugin.Call) (any, error) {
@@ -113,10 +134,19 @@ func (m *model) enablePlugins(exe, dir string, send func(tea.Msg)) (func(), erro
 			m.status = "plugin " + c.Plugin + ": " + brief(fmt.Sprint(v), 200) // so it can't pass for vimsapp
 			return nil, nil
 		}),
-	})
+	}
+	maps.Copy(funcs, plugin.NewStorage(dir).Funcs())
+	p.mgr = plugin.NewManager(exe, grants, funcs)
 	m.plug = p
-	return p.mgr.Close, nil
+	return sync.OnceFunc(func() {
+		close(p.ended)
+		p.sayGoodbye(p.goodbyes(""))
+		p.mgr.Close()
+	}), nil
 }
+
+// blanks are letters that look like a space, and the separator of vimsapp's own rows.
+var blanks = strings.NewReplacer("·", "-", "\u2800", " ", "\u3164", " ", "\uffa0", " ", "\u115f", " ", "\u1160", " ")
 
 // brief makes a plugin's text safe to show on one line, without the spaces or separators that
 // could make it look like something else.
@@ -128,7 +158,7 @@ func brief(s string, w int) string {
 			break
 		}
 	}
-	s = strings.ReplaceAll(text.CleanLine(s), "·", "-")
+	s = blanks.Replace(text.CleanLine(s))
 	return cut(strings.Join(strings.Fields(s), " "), w)
 }
 
@@ -170,12 +200,13 @@ func (m *model) updatePlugins(msg tea.Msg) tea.Cmd {
 		}
 		return wait
 	case pluginsChangedMsg:
-		live := func(f pluginFunc) bool {
-			s, ok := p.mgr.Status(f.ref.Plugin)
-			return ok && s.State == plugin.Running && s.Instance == f.ref.Instance()
-		}
-		p.cmds = slices.DeleteFunc(p.cmds, func(f pluginFunc) bool { return !live(f) })
-		p.keys = slices.DeleteFunc(p.keys, func(f pluginFunc) bool { return !live(f) })
+		live := p.mgr.Live
+		p.cmds = slices.DeleteFunc(p.cmds, func(f pluginFunc) bool { return !live(f.ref) })
+		p.keys = slices.DeleteFunc(p.keys, func(f pluginFunc) bool { return !live(f.ref) })
+		p.events = slices.DeleteFunc(p.events, func(e pluginEvent) bool { return !live(e.ref) })
+		p.timers = slices.DeleteFunc(p.timers, func(t pluginTimer) bool { return !live(t.ref) })
+		maps.DeleteFunc(p.status, func(_ string, s pluginStatus) bool { return !live(s.ref) })
+		m.dropPluginThemes(live)
 		for _, n := range p.names() {
 			if s, ok := p.mgr.Status(n); ok && s.State == plugin.Failed && p.told[n] != s.Instance {
 				p.told[n] = s.Instance
@@ -192,6 +223,15 @@ func (m *model) updatePlugins(msg tea.Msg) tea.Cmd {
 		}
 		v, err := msg.do()
 		msg.reply <- pluginReply{v, err}
+		if len(p.timers) > 0 && !p.ticking {
+			p.ticking = true
+			return pluginTick()
+		}
+	case pluginTickMsg:
+		p.tick(time.Now())
+		if p.ticking = len(p.timers) > 0; p.ticking {
+			return pluginTick()
+		}
 	}
 	return nil
 }
@@ -385,7 +425,9 @@ func (m *model) execPlugin(args string) tea.Cmd {
 			return nil
 		}
 		p.busy[name] = true
+		last := p.goodbyes(name)
 		return func() tea.Msg {
+			p.sayGoodbye(last) // while it still may do things
 			err := p.grants.Disable(name)
 			p.mgr.Stop(name) // also if saving failed
 			if err != nil {
@@ -425,7 +467,9 @@ func (m *model) startPlugin(pl *plugin.Plugin) tea.Cmd {
 	p := m.plug
 	m.status = "starting " + pl.Name + "…"
 	p.busy[pl.Name] = true
+	last := p.goodbyes(pl.Name)
 	return func() tea.Msg {
+		p.sayGoodbye(last)
 		p.mgr.Stop(pl.Name)
 		if err := p.grants.Enable(pl.Manifest); err != nil {
 			return pluginDoneMsg{pl.Name, pl.Name + ": " + brief(err.Error(), 200)}
@@ -519,7 +563,7 @@ func (m *model) askLines(pl *plugin.Plugin) []string {
 		lines = append(lines, "")
 	}
 	if len(pl.Permissions) == 0 {
-		lines = append(lines, row("", "It asks for no permissions: it can add commands and keys, and show text.", t.Fg)...)
+		lines = append(lines, row("", "It asks for no permissions: it can add commands, keys and themes, and show text.", t.Fg)...)
 	} else {
 		known := !slices.Equal(m.plug.grants.Missing(pl.Manifest), pl.Permissions)
 		lines = append(lines, row("", "It will be able to:", t.Fg)...)
@@ -573,7 +617,7 @@ func (m *model) pluginListLines() []string {
 		lines = append(lines, m.sty(t.Warn, t.Bg).Render("  "+brief(n, 40)+" can't be used: "+brief(p.broken[n].Error(), 200)))
 	}
 	if len(p.found)+len(bad) == 0 {
-		lines = append(lines, m.sty(t.Fg, t.Bg).Render("  There are none yet."))
+		lines = append(lines, m.sty(t.Fg, t.Bg).Render("  There are none yet. A plugin is a folder with plugin.json and init.lua, in:"))
 	}
 	return append(lines, "", m.sty(t.Dim, t.Bg).Render("  folder: "+text.CleanLine(p.dir)), m.sty(t.Dim, t.Bg).Render("  :plugin enable, disable or log, and a name"))
 }

@@ -115,12 +115,16 @@ func (g *Grants) change(f func()) error {
 	return nil
 }
 
-// writeJSON writes then renames, so a crash can't leave half a file.
 func writeJSON(path string, v any) error {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
+	return writeFile(path, append(b, '\n'))
+}
+
+// writeFile writes then renames, so a crash can't leave half a file.
+func writeFile(path string, b []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -129,7 +133,7 @@ func writeJSON(path string, v any) error {
 		return err
 	}
 	defer os.Remove(f.Name()) // gone already after the rename
-	_, err = f.Write(append(b, '\n'))
+	_, err = f.Write(b)
 	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}

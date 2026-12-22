@@ -121,9 +121,6 @@ func New(wa Backend, st *store.Store, cfg *theme.Config, themes map[string]theme
 }
 
 func newModel(wa Backend, st *store.Store, cfg *theme.Config, themes map[string]theme.Theme, order []string, login bool) *model {
-	if _, ok := themes[cfg.Theme]; !ok {
-		cfg.Theme = "whatsapp"
-	}
 	m := &model{wa: wa, st: st, cfg: cfg, themes: themes, themeIDs: order, login: login, focusOn: "list", mode: "NORMAL",
 		typing: map[string]time.Time{}, unsent: map[string]string{}, unsentFiles: map[string][]attach.File{}, emoClosed: -1, limits: map[string]int{}, histAsk: map[string]time.Time{}, histDone: map[string]bool{}, notify: notify.Send}
 	if !cfg.ShowList {
@@ -139,7 +136,15 @@ func (m *model) Init() tea.Cmd {
 	return tea.Batch(func() tea.Msg { return whatsapp.ReloadMsg{} }, tick(), func() tea.Msg { return pluginsStartMsg{} })
 }
 
-func (m *model) th() theme.Theme { return m.themes[m.cfg.Theme] }
+// th is the theme in use. While its plugin isn't running a plugin's theme is missing, and the
+// question about a plugin is never shown in colours that a plugin chose and could hide it with.
+func (m *model) th() theme.Theme {
+	t, ok := m.themes[m.cfg.Theme]
+	if !ok || (m.plug != nil && m.plug.ask != nil) {
+		return theme.Builtin["whatsapp"]
+	}
+	return t
+}
 
 // ---------- chat bookkeeping ----------
 
@@ -318,6 +323,7 @@ func (m *model) openChat(jid string) tea.Cmd {
 	m.switchDraft(jid)
 	if jid != m.openJID {
 		m.newFrom = ""
+		m.pluginEvent(evChatOpened, c, nil)
 	}
 	m.openJID, m.selJID, m.focusOn, m.scroll, m.help = jid, jid, "chat", 0, false
 	var cmds []tea.Cmd
@@ -436,6 +442,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case whatsapp.NewMsg:
 		cmd := m.addMsg(msg.M)
+		m.pluginEvent(evMessage, m.chat(msg.M.Chat), &msg.M)
 		if msg.Alert {
 			cmd = tea.Batch(cmd, m.alert(msg.M))
 		}
@@ -445,7 +452,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notifyWarn = true
 			m.status = "notifications: " + text.CleanLine(msg.err.Error()) + " · ringing the bell instead"
 		}
-	case pluginsStartMsg, pluginsChangedMsg, pluginDoneMsg, pluginCallMsg:
+	case pluginsStartMsg, pluginsChangedMsg, pluginDoneMsg, pluginCallMsg, pluginTickMsg:
 		return m, m.updatePlugins(msg)
 	case tea.FocusMsg:
 		m.blurred = false

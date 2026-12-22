@@ -60,6 +60,7 @@ type running struct {
 	p      *Plugin
 	id     int64
 	jobs   chan job
+	urgent chan job // done before jobs
 	ctx    context.Context
 	cancel context.CancelFunc
 	done   chan struct{} // closed when the process is gone
@@ -78,6 +79,7 @@ type logRow struct {
 type job struct {
 	msg    Message
 	action *Action
+	done   chan struct{} // closed when it is finished, if not nil
 }
 
 // NewManager makes a manager whose plugins can use funcs. exe is this program.
@@ -115,7 +117,7 @@ func (m *Manager) Start(p *Plugin) error {
 		return fmt.Errorf("%s is already running", p.Name)
 	}
 	m.starts++
-	r := &running{m: m, p: p, id: m.starts, jobs: make(chan job, maxQueue), done: make(chan struct{}), state: Running}
+	r := &running{m: m, p: p, id: m.starts, jobs: make(chan job, maxQueue), urgent: make(chan job), done: make(chan struct{}), state: Running}
 	r.ctx, r.cancel = context.WithCancel(context.Background())
 	r.jobs <- job{msg: Message{Type: "load", Files: p.Files}}
 	m.all[p.Name] = r
@@ -161,18 +163,69 @@ func (m *Manager) Invoke(f Ref, action *Action, args ...any) error {
 		}
 		msg.Args = append(msg.Args, b)
 	}
-	m.mu.Lock()
-	r := m.all[f.Plugin]
-	m.mu.Unlock()
-	if r == nil || r.id != f.instance || r.status().State != Running {
+	return m.queue(f, job{msg: msg, action: action})
+}
+
+func (m *Manager) queue(f Ref, j job) error {
+	r := m.find(f)
+	if r == nil {
 		return fmt.Errorf("%s is not running", f.Plugin)
 	}
 	select {
-	case r.jobs <- job{msg: msg, action: action}:
+	case r.jobs <- j:
 		return nil
 	default:
 		return fmt.Errorf("%s is busy", f.Plugin)
 	}
+}
+
+// InvokeDone is Invoke without arguments. The channel is closed when the function is finished;
+// it isn't if the plugin ends first.
+func (m *Manager) InvokeDone(f Ref) (<-chan struct{}, error) {
+	j := job{msg: Message{Type: "call", Fn: f.fn}, done: make(chan struct{})}
+	return j.done, m.queue(f, j)
+}
+
+// InvokeAndWait calls a function without arguments before all that is waiting. It returns when
+// that is finished, the plugin has ended, or ctx is done.
+func (m *Manager) InvokeAndWait(ctx context.Context, f Ref) {
+	r := m.find(f)
+	if r == nil {
+		return
+	}
+	j := job{msg: Message{Type: "call", Fn: f.fn}, done: make(chan struct{})}
+	select {
+	case r.urgent <- j:
+	case <-r.done:
+		return
+	case <-ctx.Done():
+		return
+	}
+	select {
+	case <-j.done:
+	case <-r.done:
+	case <-ctx.Done():
+	}
+}
+
+// find returns the run f belongs to, or nil if it has ended.
+func (m *Manager) find(f Ref) *running {
+	m.mu.Lock()
+	r := m.all[f.Plugin]
+	m.mu.Unlock()
+	if r == nil || r.id != f.instance || r.status().State != Running {
+		return nil
+	}
+	return r
+}
+
+// Live reports whether the run f belongs to is still going.
+func (m *Manager) Live(f Ref) bool { return m.find(f) != nil }
+
+// May reports whether the plugin that is running has a permission now.
+func (m *Manager) May(f Ref, perm string) bool {
+	r := m.find(f)
+	return r != nil && m.grants.Allowed(r.p.Manifest, perm)
 }
 
 // Status returns the state of a plugin that was started, and false for any other.
@@ -303,29 +356,38 @@ func (r *running) serve() (err error) {
 	l := &limiter{}
 	failures := 0
 	for {
+		var j job
 		select {
-		case <-r.ctx.Done():
-			return r.ctx.Err()
-		case m, ok := <-msgs:
-			if !ok {
-				return readErr
+		case j = <-r.urgent:
+		default:
+			select {
+			case <-r.ctx.Done():
+				return r.ctx.Err()
+			case m, ok := <-msgs:
+				if !ok {
+					return readErr
+				}
+				return fmt.Errorf("sent %q without being asked", m.Type)
+			case j = <-r.urgent:
+			case j = <-r.jobs:
 			}
-			return fmt.Errorf("sent %q without being asked", m.Type)
-		case j := <-r.jobs:
-			luaErr, err := r.do(conn, msgs, &readErr, l, j)
-			switch {
-			case err != nil:
-				return err
-			case luaErr == "":
-				failures = 0
-				continue
-			case j.msg.Type == "load":
-				return errors.New(luaErr)
-			}
-			r.logf("error: %s", luaErr)
-			if failures++; failures >= maxErrors {
-				return fmt.Errorf("failed %d times in a row, last: %s", failures, luaErr)
-			}
+		}
+		luaErr, err := r.do(conn, msgs, &readErr, l, j)
+		if j.done != nil {
+			close(j.done)
+		}
+		switch {
+		case err != nil:
+			return err
+		case luaErr == "":
+			failures = 0
+			continue
+		case j.msg.Type == "load":
+			return errors.New(luaErr)
+		}
+		r.logf("error: %s", luaErr)
+		if failures++; failures >= maxErrors {
+			return fmt.Errorf("failed %d times in a row, last: %s", failures, luaErr)
 		}
 	}
 }
@@ -430,7 +492,7 @@ func why(werr error, stderr string) error {
 			line = strings.TrimSpace(line)
 			switch {
 			case strings.Contains(line, "out of memory"), strings.Contains(line, "cannot allocate memory"),
-				strings.Contains(line, "failed to allocate"), // the race detector
+				strings.Contains(line, "failed to allocate"), strings.Contains(line, "address space collisions"), // the race detector
 				strings.Contains(line, "stack overflow"):
 				return errors.New("used too much memory")
 			case strings.HasPrefix(line, "fatal error: "), strings.HasPrefix(line, "panic: "):
