@@ -124,6 +124,8 @@ cp -r plugins/quick-replies ~/.config/vimsapp/plugins/
 
 Then run `:plugin enable quick-replies` in vimsapp. Your texts go in `~/.config/vimsapp/plugin-settings/quick-replies.json`; the top of the plugin's `init.lua` shows how to write them.
 
+[Writing plugins](docs/plugins.md) explains how to make and share your own.
+
 ## Not yet
 
 Media download/preview, replies/quotes, reactions, edits/deletes.

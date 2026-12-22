@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -157,5 +158,41 @@ func TestDamagedGrantsAreNotOverwritten(t *testing.T) {
 	g := &Grants{path: filepath.Join(blocked, "file", "p.json"), all: map[string]grant{}}
 	if err := g.Enable(Manifest{Name: "song"}); err == nil || g.Enabled(Manifest{Name: "song"}) {
 		t.Fatal("a grant that could not be saved must not count")
+	}
+}
+
+func TestTheGuideHasAllPermissions(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "plugins.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for perm := range fixed {
+		if !strings.Contains(string(b), "\n| `"+perm+"` |") {
+			t.Errorf("%s is missing", perm)
+		}
+	}
+	for _, limit := range []string{
+		fmt.Sprintf("All files together can have %d MB, in at most %d Lua files", maxSource>>20, maxFiles),
+		fmt.Sprintf("At most %d |", maxPerms),
+		fmt.Sprintf("a plugin can store %d MB", maxStored>>20),
+		fmt.Sprintf("of up to %d KB", maxSettings>>10),
+		fmt.Sprintf("A key has up to %d bytes", maxKey),
+		fmt.Sprintf("nested %d deep", maxDepth),
+		fmt.Sprintf("may write %d KB", maxOutput>>10),
+		fmt.Sprintf("an answer can have %d MB", maxBody>>20),
+		fmt.Sprintf("It has %.0f seconds and", outsideLimit.Seconds()),
+		fmt.Sprintf("compute for %.0f second.", softLimit.Seconds()),
+		fmt.Sprintf("within %.0f seconds.", callLimit.Seconds()),
+		fmt.Sprintf("%d MB, and %d MB for one text", memLimit>>20, maxString>>20),
+		fmt.Sprintf("%d failed functions in a row", maxErrors),
+	} {
+		if !strings.Contains(string(b), limit) {
+			t.Errorf("not in the guide: %s", limit)
+		}
+	}
+	for _, name := range allowed[""] {
+		if name != "_G" && name != "_VERSION" && !strings.Contains(string(b), "`"+name+"`") {
+			t.Errorf("%s is missing", name)
+		}
 	}
 }

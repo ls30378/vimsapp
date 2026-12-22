@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os/exec"
 	"slices"
 	"strings"
@@ -92,6 +93,9 @@ func NewManager(exe string, grants *Grants, funcs map[string]Func) *Manager {
 	}
 	return &Manager{exe: exe, grants: grants, funcs: funcs, limit: callLimit, changes: make(chan struct{}, 1), all: map[string]*running{}}
 }
+
+// Funcs are the names of all functions plugins can ask for.
+func (m *Manager) Funcs() []string { return slices.Sorted(maps.Keys(m.funcs)) }
 
 // Changes gets a value after plugins started or stopped; Status then tells what is new. It
 // never holds a plugin up, however late it is read.
