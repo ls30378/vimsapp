@@ -53,6 +53,7 @@ type Config struct {
 	Theme    string                     `json:"theme"`
 	ShowList bool                       `json:"show_list"`
 	ShowInfo bool                       `json:"show_info"`
+	Notify   bool                       `json:"notify"` // desktop notifications for new messages
 	Themes   map[string]json.RawMessage `json:"themes,omitempty"`
 
 	Path string `json:"-"` // where the config is read from and saved to
@@ -67,7 +68,7 @@ func ConfigPath() string {
 }
 
 func LoadConfig() (*Config, error) {
-	c := &Config{Theme: "whatsapp", ShowList: true, ShowInfo: true, Path: ConfigPath()}
+	c := &Config{Theme: "whatsapp", ShowList: true, ShowInfo: true, Notify: true, Path: ConfigPath()}
 	b, err := os.ReadFile(c.Path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return c, c.Save()

@@ -47,7 +47,14 @@ vimsapp used to be called wa-tui. On first start it moves `~/.local/share/wa-tui
 | `:history`, or `k` past the oldest message | ask your phone for 50 older messages in this chat (the phone must be online) |
 | `:colo nord`, `:colo` | set theme / list themes |
 | `:set list`, `:set nolist`, `:set info`, `:set noinfo` | panels |
+| `:set notify`, `:set nonotify` | desktop notifications on / off |
 | `:q`, `Ctrl-c` | quit |
+
+## Notifications
+
+New messages show a desktop notification with the sender and text, through `notify-send`. This needs a notification service: most desktops have one; on a plain window manager such as i3, install one (`sudo apt install dunst`). Without it vimsapp rings the terminal bell instead.
+
+There is no notification for the chat you are looking at, for chats muted or archived on the phone, or for messages that arrive more than 2 minutes late (after being offline). vimsapp must be running. In tmux, `set -g focus-events on` lets it know when you look away. Turn notifications off with `:set nonotify`, saved as `"notify": false` in the config file.
 
 ## Themes
 
@@ -70,7 +77,7 @@ Keys: `bg panel bar fg dim faint border active sel_bg open_bg me unread warn sea
 
 ## Not yet
 
-Media download/preview, replies/quotes, reactions, edits/deletes, sending files, notifications.
+Media download/preview, replies/quotes, reactions, edits/deletes, sending files.
 
 ## Layout
 
@@ -79,6 +86,7 @@ cmd/vimsapp/          main: flags, wiring, start-up
 internal/whatsapp/   whatsmeow client: events, history, sending, read receipts, logging
 internal/store/      SQLite cache of messages and chats
 internal/ui/         Bubble Tea model, keys, view, emoji picker, debug log
+internal/notify/     desktop notifications
 internal/theme/      themes and the config file
 internal/text/       Clean: makes message text safe and predictable to draw
 ```

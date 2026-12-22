@@ -94,7 +94,7 @@ func run() error {
 
 	wa := whatsapp.New(cli, st, logger)
 	linking := cli.Store.ID == nil && !*offline
-	p := tea.NewProgram(ui.New(wa, st, cfg, themes, order, linking), tea.WithAltScreen())
+	p := tea.NewProgram(ui.New(wa, st, cfg, themes, order, linking), tea.WithAltScreen(), tea.WithReportFocus())
 	wa.SetSender(p.Send)
 
 	if *offline {

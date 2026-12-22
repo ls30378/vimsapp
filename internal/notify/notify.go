@@ -1,0 +1,52 @@
+// Package notify shows desktop notifications through notify-send.
+package notify
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+// maxBody is how many characters of a message a notification shows.
+const maxBody = 200
+
+// Send shows a desktop notification. If that isn't possible it rings the terminal bell
+// instead, which most terminals turn into an "urgent" window, and returns why.
+func Send(title, body string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "notify-send", args(title, body)...).CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	_, _ = os.Stdout.WriteString("\a")
+	switch {
+	case errors.Is(err, exec.ErrNotFound):
+		return errors.New("notify-send is not installed")
+	case strings.Contains(string(out), "ServiceUnknown"):
+		return errors.New("no notification service is running (dunst, for example)")
+	}
+	return fmt.Errorf("notify-send: %w", err)
+}
+
+// args builds the notify-send command line. Message text comes from other people: "--" stops
+// it from being read as options, and escape stops it from being read as markup.
+func args(title, body string) []string {
+	return []string{"--app-name=vimsapp", "--category=im.received", "--", title, escape(shorten(body))}
+}
+
+func shorten(s string) string {
+	r := []rune(s)
+	if len(r) <= maxBody {
+		return s
+	}
+	return string(r[:maxBody-1]) + "…"
+}
+
+// escape makes a body show literally: notification services read it as markup, and
+// notify-send itself expands backslash sequences such as \n.
+var escape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `\`, `\\`).Replace

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ls30378/vimsapp/internal/notify"
 	"github.com/ls30378/vimsapp/internal/store"
 	"github.com/ls30378/vimsapp/internal/text"
 	"github.com/ls30378/vimsapp/internal/theme"
@@ -41,11 +42,14 @@ var keymap = [][2]string{
 	{"h", "back to chat list"}, {"Space e", "show / hide chat list"}, {"Space i", "show / hide info panel"},
 	{"Space t", "pick colour theme"}, {"T", "next colour theme"}, {"J / K", "next / previous chat"},
 	{"i", "write a message (INSERT)"}, {":smi", "emoji while writing: Tab, Enter"}, {":history", "older messages (or k at the top)"}, {"Esc", "back to NORMAL"}, {"/", "search chats"},
-	{":", "command  :3  :b ana  :read  :q"}, {":colo", ":colo nord  :set nolist"},
+	{":", "command  :3  :b ana  :read  :q"}, {":colo", ":colo nord  :set nolist"}, {":set", ":set nonotify  :set notify"},
 	{"Ctrl-d / u", "scroll half page"}, {"?", "toggle this help"},
 }
 
 type tickMsg time.Time
+
+// notifyFailMsg reports that a desktop notification could not be shown
+type notifyFailMsg struct{ err error }
 
 func tick() tea.Cmd { return tea.Tick(15*time.Second, func(t time.Time) tea.Msg { return tickMsg(t) }) }
 
@@ -91,6 +95,10 @@ type model struct {
 	histAsk  map[string]time.Time // chats waiting for older messages from the phone
 	atTop    bool                 // the open chat is scrolled to its oldest message
 	histDone map[string]bool      // chats whose start has been reached
+
+	notify     func(title, body string) error
+	blurred    bool // the terminal said it lost focus; stays false if it never reports focus
+	notifyWarn bool // a failed notification was already reported
 }
 
 // New returns the program's model. login shows the QR screen until the phone links.
@@ -103,7 +111,7 @@ func newModel(wa Backend, st *store.Store, cfg *theme.Config, themes map[string]
 		cfg.Theme = "whatsapp"
 	}
 	m := &model{wa: wa, st: st, cfg: cfg, themes: themes, themeIDs: order, login: login, focusOn: "list", mode: "NORMAL",
-		typing: map[string]time.Time{}, unsent: map[string]string{}, emoClosed: -1, limits: map[string]int{}, histAsk: map[string]time.Time{}, histDone: map[string]bool{}, status: "? for keys"}
+		typing: map[string]time.Time{}, unsent: map[string]string{}, emoClosed: -1, limits: map[string]int{}, histAsk: map[string]time.Time{}, histDone: map[string]bool{}, status: "? for keys", notify: notify.Send}
 	if login {
 		m.status = "not linked yet"
 	}
@@ -401,7 +409,20 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.selJID = m.openJID
 		}
 	case whatsapp.NewMsg:
-		return m, m.addMsg(msg.M)
+		cmd := m.addMsg(msg.M)
+		if msg.Alert {
+			cmd = tea.Batch(cmd, m.alert(msg.M))
+		}
+		return m, cmd
+	case notifyFailMsg:
+		if !m.notifyWarn { // once is enough: it would fail the same way for every message
+			m.notifyWarn = true
+			m.status = "notifications: " + text.CleanLine(msg.err.Error()) + " · ringing the bell instead"
+		}
+	case tea.FocusMsg:
+		m.blurred = false
+	case tea.BlurMsg:
+		m.blurred = true
 	case whatsapp.SentMsg:
 		if msg.Err != nil {
 			// give the text back to the chat it was meant for, so nothing is lost and
@@ -447,6 +468,24 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.key(msg)
 	}
 	return m, nil
+}
+
+// alert shows a desktop notification for a new message, unless its chat is being looked at.
+func (m *model) alert(msg store.Msg) tea.Cmd {
+	c := m.chat(msg.Chat)
+	if !m.cfg.Notify || c == nil || (!m.blurred && c.JID == m.openJID && m.focusOn == "chat") {
+		return nil
+	}
+	title, body, show := c.Name, msg.Text, m.notify
+	if c.Group {
+		body = msg.SenderName + ": " + body
+	}
+	return func() tea.Msg {
+		if err := show(title, body); err != nil {
+			return notifyFailMsg{err}
+		}
+		return nil
+	}
 }
 
 func (m *model) addMsg(msg store.Msg) tea.Cmd {

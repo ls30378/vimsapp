@@ -19,7 +19,7 @@ import (
 
 func testModel(t *testing.T) *model {
 	t.Helper()
-	cfg := &theme.Config{Theme: "whatsapp", ShowList: true, ShowInfo: true, Path: filepath.Join(t.TempDir(), "config.json")}
+	cfg := &theme.Config{Theme: "whatsapp", ShowList: true, ShowInfo: true, Notify: true, Path: filepath.Join(t.TempDir(), "config.json")}
 	themes, order, err := cfg.LoadThemes()
 	if err != nil {
 		t.Fatal(err)

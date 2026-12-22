@@ -182,11 +182,12 @@ func (m *model) keyNormal(s string) tea.Cmd {
 			m.scroll = max(0, m.scroll-1)
 		}
 	case "k", "up":
-		if list {
+		switch {
+		case list:
 			m.moveSel(-1)
-		} else if m.atTop {
+		case m.atTop:
 			return m.loadOlder() // scrolling past the oldest message fetches more, like WhatsApp Web
-		} else {
+		default:
 			m.scroll++
 		}
 	case "ctrl+d":
@@ -277,6 +278,13 @@ func (m *model) exec(c string) tea.Cmd {
 		}
 	case c == "set info" || c == "set noinfo":
 		m.cfg.ShowInfo = c == "set info"
+		m.saveCfg()
+	case c == "set notify" || c == "set nonotify":
+		m.cfg.Notify = c == "set notify"
+		m.status = "notifications off"
+		if m.cfg.Notify {
+			m.status = "notifications on"
+		}
 		m.saveCfg()
 	case c == "colo" || c == "colorscheme":
 		m.status = "themes: " + strings.Join(m.themeIDs, " ")

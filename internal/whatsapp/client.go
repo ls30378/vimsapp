@@ -28,8 +28,11 @@ type (
 	StatusMsg   string
 	ConnMsg     bool
 	ReloadMsg   struct{}
-	NewMsg      struct{ M store.Msg }
-	TypingMsg   struct {
+	NewMsg      struct {
+		M     store.Msg
+		Alert bool // worth a notification: just arrived, from someone else, in a chat that isn't muted
+	}
+	TypingMsg struct {
 		Chat string
 		On   bool
 	}
@@ -95,7 +98,9 @@ func (w *Client) handle(evt any) {
 				w.log.Errorf("unread count: %v", err)
 			}
 		}
-		w.send(NewMsg{m})
+		// if saving failed we can't tell whether it is new: better a repeat than a missed message
+		isNew := added > 0 || err != nil
+		w.send(NewMsg{M: m, Alert: isNew && !m.FromMe && time.Since(m.TS) < alertFor && !w.muted(ctx, e.Info.Chat)})
 	case *events.HistorySync:
 		w.importHistory(ctx, e)
 	case *events.ChatPresence:
@@ -111,6 +116,38 @@ func (w *Client) handle(evt any) {
 	case *events.PairSuccess:
 		w.send(LoggedInMsg{})
 	}
+}
+
+// alertFor is how old a message may be and still notify. After being offline, WhatsApp
+// delivers everything missed at once; those only show as unread.
+const alertFor = 2 * time.Minute
+
+// muted reports whether a chat was muted or archived on the phone. The setting may be stored
+// under the chat's phone-number JID or its hidden-user (LID) JID, so both are checked.
+func (w *Client) muted(ctx context.Context, chat types.JID) bool {
+	jids := []types.JID{chat.ToNonAD()}
+	if pn := w.normalize(ctx, chat); pn != jids[0] {
+		jids = append(jids, pn)
+	} else if pn.Server == types.DefaultUserServer {
+		if lid, err := w.cli.Store.LIDs.GetLIDForPN(ctx, pn); err == nil && !lid.IsEmpty() {
+			jids = append(jids, lid.ToNonAD())
+		}
+	}
+	for _, jid := range jids {
+		s, err := w.cli.Store.ChatSettings.GetChatSettings(ctx, jid)
+		if err != nil {
+			w.log.Warnf("chat settings: %v", err)
+			continue
+		}
+		if quiet(s, time.Now()) {
+			return true
+		}
+	}
+	return false
+}
+
+func quiet(s types.LocalChatSettings, now time.Time) bool {
+	return s.Archived || s.MutedUntil.After(now)
 }
 
 func (w *Client) loadGroups(ctx context.Context) {
