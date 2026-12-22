@@ -17,7 +17,7 @@ run: build ## build and start (extra flags: make run ARGS="-pair-phone 1202...")
 offline: build ## browse the message cache without connecting to WhatsApp
 	./$(BIN) -offline $(ARGS)
 
-debug: build ## start with the debug log (no message text) in ~/.local/share/vimsapp/debug.log
+debug: build ## start with the debug log (read it before sharing) in ~/.local/share/vimsapp/debug.log
 	VIMSAPP_DEBUG=$(DATA)/debug.log ./$(BIN) $(ARGS)
 
 test: ## run the tests
