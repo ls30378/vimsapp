@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -145,6 +146,19 @@ func (m *model) giveBack(chat, typed string, files []attach.File, err error) {
 	if len(files) > 0 {
 		what = "what wasn't sent"
 	}
+	var maybe *whatsapp.MaybeSentError
+	unsure := errors.As(err, &maybe)
+	first, rest := "the text", ""
+	switch {
+	case len(files) == 1:
+		first = "the file"
+	case len(files) > 1: // only the first one was on its way
+		first, rest = "the first file", " · the others didn't go"
+	}
+	earlier := m.maybeSent[chat]
+	if unsure {
+		m.maybeSent[chat] = true
+	}
 	if chat != m.openJID {
 		m.park(chat, typed)
 		m.unsentFiles[chat] = append(files, m.unsentFiles[chat]...)
@@ -153,6 +167,9 @@ func (m *model) giveBack(chat, typed string, files []attach.File, err error) {
 			name = c.Name
 		}
 		m.status = "send to " + name + " failed: " + reason + " · " + what + " kept in that chat"
+		if unsure {
+			m.status = "to " + name + ": " + first + " may have arrived, check your phone · kept in that chat" + rest
+		}
 		return
 	}
 	if m.plug != nil {
@@ -166,6 +183,12 @@ func (m *model) giveBack(chat, typed string, files []attach.File, err error) {
 		m.mode = "NORMAL"
 	}
 	m.status = "send failed: " + reason + " · " + what + " is back in the input, i then Enter to retry"
+	switch { // the advice comes first: a narrow window cuts the end
+	case earlier:
+		m.status = "part of this may have arrived: check your phone before resending · " + reason
+	case unsure:
+		m.status = first + " may have arrived: check your phone before resending" + rest
+	}
 	m.emoClosed = -1
 	if m.mode == "INSERT" {
 		m.updateEmoji() // the draft changed under the emoji picker

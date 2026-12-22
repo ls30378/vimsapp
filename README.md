@@ -81,7 +81,7 @@ Your messages show `✓` once sent, `✓✓` when delivered and a coloured `✓�
 
 ## Sending files
 
-Drop a file on the terminal, or paste its full path: it shows above the message, and nothing is sent until you press `Enter`. What you type goes along as the caption of the first file. `Backspace` in an empty message removes the last file. JPEG and PNG go as photos, MP4 as video, MP3, M4A and Opus as audio, anything else as a document, up to 100 MB each. Photos and videos are sent without their hidden details, such as the position and the time they were taken (a GPS track recorded inside a video, as action cameras do, stays); documents go exactly as they are. If sending fails, the files that didn't go come back to the input. While a message or file is going out, `:q` doesn't quit; `:q!` quits anyway.
+Drop a file on the terminal, or paste its full path: it shows above the message, and nothing is sent until you press `Enter`. What you type goes along as the caption of the first file. `Backspace` in an empty message removes the last file. JPEG and PNG go as photos, MP4 as video, MP3, M4A and Opus as audio, anything else as a document, up to 100 MB each. Photos and videos are sent without their hidden details, such as the position and the time they were taken (a GPS track recorded inside a video, as action cameras do, stays); documents go exactly as they are. If sending fails, the files that didn't go come back to the input. If the connection is lost before WhatsApp answers, or no answer comes in time, a message or file may have arrived all the same. It comes back to the input too, marked "May have arrived": check on your phone before you send it again. While a message or file is going out, `:q` doesn't quit; `:q!` quits anyway.
 
 ## Notifications
 

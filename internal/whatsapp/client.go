@@ -2,6 +2,7 @@ package whatsapp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -419,10 +420,32 @@ func (w *Client) Send(chat, typed string) tea.Cmd {
 	}
 }
 
+// MaybeSentError says that a message was handed to the connection, but WhatsApp's answer never
+// came: it may have arrived, and sending it again could send it twice.
+type MaybeSentError struct{ Err error }
+
+func (e *MaybeSentError) Error() string { return e.Err.Error() }
+func (e *MaybeSentError) Unwrap() error { return e.Err }
+
+// maybeSent tells whether a message that failed may have arrived all the same.
+func maybeSent(resp whatsmeow.SendResponse, err error) bool {
+	t := resp.DebugTimings
+	switch {
+	case errors.Is(err, whatsmeow.ErrServerReturnedError):
+		return false // it was refused
+	case t.Resp > 0:
+		return true // the connection was lost while waiting for the answer
+	}
+	return t.Send > 0 && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, whatsmeow.ErrMessageTimedOut))
+}
+
 // deliver sends a message and stores it as it will be shown.
 func (w *Client) deliver(ctx context.Context, chat string, jid types.JID, msg *waE2E.Message) (store.Msg, error) {
 	resp, err := w.cli.SendMessage(ctx, jid, msg)
 	if err != nil {
+		if maybeSent(resp, err) {
+			err = &MaybeSentError{err}
+		}
 		return store.Msg{}, err
 	}
 	m := store.Msg{Chat: chat, ID: resp.ID, Sender: w.cli.Store.GetJID().ToNonAD().String(), SenderName: "you", FromMe: true, TS: resp.Timestamp, Text: text.Clean(textOf(msg)), Status: store.Sent}

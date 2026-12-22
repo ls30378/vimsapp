@@ -103,6 +103,7 @@ func (m *model) sendDraft(text string) tea.Cmd {
 	if m.plug != nil {
 		delete(m.plug.changed, m.openJID)
 	}
+	delete(m.maybeSent, m.openJID)
 	if len(m.files) > 0 {
 		return m.sendFiles(text)
 	}

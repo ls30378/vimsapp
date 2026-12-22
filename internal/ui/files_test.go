@@ -333,3 +333,92 @@ func TestQuittingWaitsForTexts(t *testing.T) {
 		}
 	})
 }
+
+func TestNoAnswerIsNotAFailure(t *testing.T) {
+	noAnswer := &whatsapp.MaybeSentError{Err: errorString("context deadline exceeded")}
+	offline := errorString("websocket not connected")
+	const mark = "May have arrived, check your phone"
+	start := func(t *testing.T) (*model, func(string)) {
+		m, _, drop := filesModel(t)
+		m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+		return m, drop
+	}
+	shows := func(t *testing.T, m *model, want ...string) {
+		t.Helper()
+		for _, s := range want {
+			if !strings.Contains(screen(m), s) {
+				t.Errorf("%q isn't on the screen:\n%s", s, screen(m))
+			}
+		}
+		if strings.Contains(screen(m), "to retry") {
+			t.Errorf("it shouldn't ask for a retry:\n%s", screen(m))
+		}
+	}
+	text := func(chat, s string, err error) whatsapp.SentMsg {
+		return whatsapp.SentMsg{Chat: chat, Text: s, Err: err}
+	}
+
+	t.Run("text", func(t *testing.T) {
+		m, _ := start(t)
+		m.Update(text(ana, "hello", noAnswer))
+		shows(t, m, mark, "the text may have arrived: check your phone before resending")
+		if string(m.draft) != "hello" {
+			t.Errorf("draft %q", string(m.draft))
+		}
+		press(m, "i", "enter")
+		if m.maybeSent[ana] || strings.Contains(screen(m), mark) {
+			t.Error("it was sent again: nothing left to warn about")
+		}
+	})
+	t.Run("then another one fails", func(t *testing.T) {
+		m, _ := start(t)
+		m.Update(text(ana, "one", noAnswer))
+		m.Update(text(ana, "two", offline))
+		shows(t, m, mark, "part of this may have arrived: check your phone before resending")
+	})
+	t.Run("in the other order", func(t *testing.T) {
+		m, _ := start(t)
+		m.Update(text(ana, "one", offline))
+		m.Update(text(ana, "two", noAnswer))
+		shows(t, m, mark, "check your phone before resending")
+	})
+	t.Run("another chat", func(t *testing.T) {
+		m, _ := start(t)
+		press(m, "J")
+		m.Update(text(ana, "hello", noAnswer))
+		if len(m.draft) != 0 || strings.Contains(screen(m), mark) {
+			t.Errorf("this chat has nothing to do with it:\n%s", screen(m))
+		}
+		if !strings.HasPrefix(m.status, "to Ana Kelmendi: the text may have arrived, check your phone") {
+			t.Errorf("status %q", m.status)
+		}
+		m.Update(text(fam, "dinner", offline)) // hides the status, but not the mark
+		press(m, "K")
+		if string(m.draft) != "hello" || !strings.Contains(screen(m), mark) {
+			t.Errorf("draft %q, screen\n%s", string(m.draft), screen(m))
+		}
+		press(m, "J")
+		if m.maybeSent[fam] || !m.maybeSent[ana] {
+			t.Errorf("marks %v", m.maybeSent)
+		}
+	})
+	t.Run("the first of two files", func(t *testing.T) {
+		m, drop := start(t)
+		drop("a.pdf")
+		drop("b.pdf")
+		press(m, "enter")
+		m.Update(whatsapp.FileSentMsg{Chat: ana, Err: noAnswer})
+		shows(t, m, mark, "the first file may have arrived: check your phone before resending")
+		if names(m) != "a.pdf,b.pdf" || !strings.HasSuffix(m.status, "the others didn't go") {
+			t.Errorf("files %q, status %q", names(m), m.status)
+		}
+	})
+	t.Run("removed by hand", func(t *testing.T) {
+		m, _ := start(t)
+		m.Update(text(ana, "a", noAnswer))
+		press(m, "i", "backspace")
+		if m.maybeSent[ana] {
+			t.Error("the text is gone, and what is typed next is new")
+		}
+	})
+}

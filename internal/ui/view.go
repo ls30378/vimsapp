@@ -676,6 +676,9 @@ func (m *model) inputBox() string {
 	if by := m.changedBy(); by != "" {
 		title = "Changed by the plugin " + by + " · " + title
 	}
+	if m.maybeSent[m.openJID] {
+		title = "May have arrived, check your phone · " + title
+	}
 	switch m.mode {
 	case "INSERT":
 		hint, color = "Enter send · Alt-Enter new line · Esc stop writing", t.Modes[m.mode]

@@ -101,6 +101,7 @@ type model struct {
 	unsentFiles map[string][]attach.File // and to the unsent drafts of other chats
 	outbox      []outFile                // being sent, one at a time: the first is on its way
 	texts       int                      // how many texts are being sent
+	maybeSent   map[string]bool          // chats whose unsent draft may have arrived: WhatsApp never answered
 
 	newFrom   string          // ID of the open chat's first unread message when it was opened
 	cmdChats  []*store.Chat   // the chats as listed when ":" was pressed: new messages must not move them
@@ -123,7 +124,7 @@ func New(wa Backend, st *store.Store, cfg *theme.Config, themes map[string]theme
 
 func newModel(wa Backend, st *store.Store, cfg *theme.Config, themes map[string]theme.Theme, order []string, login bool) *model {
 	m := &model{wa: wa, st: st, cfg: cfg, themes: themes, themeIDs: order, login: login, focusOn: "list", mode: "NORMAL",
-		typing: map[string]time.Time{}, unsent: map[string]string{}, unsentFiles: map[string][]attach.File{}, emoClosed: -1, limits: map[string]int{}, histAsk: map[string]time.Time{}, histDone: map[string]bool{}, notify: notify.Send}
+		typing: map[string]time.Time{}, unsent: map[string]string{}, unsentFiles: map[string][]attach.File{}, maybeSent: map[string]bool{}, emoClosed: -1, limits: map[string]int{}, histAsk: map[string]time.Time{}, histDone: map[string]bool{}, notify: notify.Send}
 	if !cfg.ShowList {
 		m.focusOn = "chat" // the list is hidden, so the keys work on the messages
 	}
@@ -491,6 +492,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.KeyMsg:
 		cmd := m.key(msg)
+		if len(m.draft)+len(m.files) == 0 {
+			delete(m.maybeSent, m.openJID)
+		}
 		m.draftEdited()
 		return m, cmd
 	}
