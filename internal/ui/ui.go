@@ -111,7 +111,10 @@ func newModel(wa Backend, st *store.Store, cfg *theme.Config, themes map[string]
 		cfg.Theme = "whatsapp"
 	}
 	m := &model{wa: wa, st: st, cfg: cfg, themes: themes, themeIDs: order, login: login, focusOn: "list", mode: "NORMAL",
-		typing: map[string]time.Time{}, unsent: map[string]string{}, emoClosed: -1, limits: map[string]int{}, histAsk: map[string]time.Time{}, histDone: map[string]bool{}, status: "? for keys", notify: notify.Send}
+		typing: map[string]time.Time{}, unsent: map[string]string{}, emoClosed: -1, limits: map[string]int{}, histAsk: map[string]time.Time{}, histDone: map[string]bool{}, notify: notify.Send}
+	if !cfg.ShowList {
+		m.focusOn = "chat" // the list is hidden, so the keys work on the messages
+	}
 	if login {
 		m.status = "not linked yet"
 	}

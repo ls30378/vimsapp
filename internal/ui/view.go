@@ -34,7 +34,9 @@ func (m *model) fit(s string, w int, bg string) string {
 	}
 	sw := ansi.StringWidthWc(s)
 	if sw > w {
-		return ansi.TruncateWc(s, w, "…")
+		// a wide character on the cut leaves the result one cell short: pad that too
+		s = ansi.TruncateWc(s, w, "…")
+		sw = ansi.StringWidthWc(s)
 	}
 	return s + m.sty("", bg).Render(strings.Repeat(" ", w-sw))
 }
@@ -49,7 +51,16 @@ func (m *model) nick(name string) string {
 	return n[h.Sum32()%uint32(len(n))]
 }
 
-func (m *model) logHeight() int { return max(1, m.h-3) }
+// boxed says whether there is room to draw a border around the input; a small terminal
+// gets a single line instead, so the messages keep the space.
+func (m *model) boxed() bool { return m.h >= 12 && m.w >= 30 }
+
+func (m *model) logHeight() int {
+	if m.boxed() {
+		return m.h - 5
+	}
+	return max(1, m.h-3)
+}
 
 func (m *model) View() string {
 	out := m.render()
@@ -73,7 +84,7 @@ func (m *model) render() string {
 		// too narrow for list and messages side by side: show the list alone, like a phone,
 		// until a chat is opened (h brings it back)
 		if m.help {
-			return m.frame([][]string{m.helpLines(m.w, midH)}, []int{m.w}, midH)
+			return m.frame([][]string{m.helpLines(midH)}, []int{m.w}, midH)
 		}
 		return m.frame([][]string{m.listLines(m.w, midH, true)}, []int{m.w}, midH)
 	}
@@ -88,37 +99,41 @@ func (m *model) render() string {
 	if showList {
 		seps++
 	}
-	if showInfo {
-		seps++
+	if showInfo || showList {
+		seps++ // the messages' right edge, which lights up when they have the focus
 	}
 	cw := max(1, m.w-lw-iw-seps)
 
 	var cols [][]string
 	var widths []int
 	listFocus := m.focusOn == "list" && showList
-	sepColor := t.Border
+	edge := func(focus bool) []string {
+		if focus {
+			return m.sepLines(midH, t.Active)
+		}
+		return m.sepLines(midH, t.Border)
+	}
 	if showList {
 		cols = append(cols, m.listLines(lw, midH, listFocus))
 		widths = append(widths, lw)
-		if listFocus {
-			sepColor = t.Active
-		}
-		cols = append(cols, m.sepLines(midH, sepColor))
+		cols = append(cols, edge(listFocus))
 		widths = append(widths, 1)
 	}
 	if m.help {
-		cols = append(cols, m.helpLines(cw, midH))
+		cols = append(cols, m.helpLines(midH))
 	} else {
 		cols = append(cols, m.logLines(cw, midH))
 	}
 	widths = append(widths, cw)
-	if showInfo {
-		cols = append(cols, m.sepLines(midH, t.Border))
+	if showInfo || showList {
+		cols = append(cols, edge(m.focusOn == "chat"))
 		widths = append(widths, 1)
+	}
+	if showInfo {
 		if m.mode == "THEME" {
 			cols = append(cols, m.pickerLines(iw, midH))
 		} else {
-			cols = append(cols, m.infoLines(iw, midH))
+			cols = append(cols, m.infoLines(midH))
 		}
 		widths = append(widths, iw)
 	}
@@ -144,7 +159,11 @@ func (m *model) frame(cols [][]string, widths []int, midH int) string {
 		b.WriteString(m.statusBar())
 	}
 	b.WriteByte('\n')
-	b.WriteString(m.inputLine())
+	if m.boxed() {
+		b.WriteString(m.inputBox())
+	} else {
+		b.WriteString(m.inputLine(m.w, false))
+	}
 	return b.String()
 }
 
@@ -317,7 +336,7 @@ func (m *model) logLines(w, h int) []string {
 	return out
 }
 
-func (m *model) infoLines(w, h int) []string {
+func (m *model) infoLines(h int) []string {
 	t := m.th()
 	c := m.openChatPtr()
 	var lines []string
@@ -379,7 +398,7 @@ func (m *model) pickerLines(w, h int) []string {
 	return out
 }
 
-func (m *model) helpLines(w, h int) []string {
+func (m *model) helpLines(h int) []string {
 	t := m.th()
 	lines := []string{"", m.sty(t.Active, t.Bg).Bold(true).Render("  Keys · press ? to close"), ""}
 	for _, k := range keymap {
@@ -418,7 +437,43 @@ func (m *model) statusBar() string {
 	return left + m.sty("", t.Bar).Render(strings.Repeat(" ", gap)) + mode
 }
 
-func (m *model) inputLine() string {
+// inputBox is the input line in a rounded border: what is being typed in the top edge, the
+// keys that work in the bottom one, lit in the mode's colour while typing.
+func (m *model) inputBox() string {
+	t := m.th()
+	title, hint, color := "Message", "i write · ? keys", t.Border
+	if c := m.openChatPtr(); c != nil {
+		title = "Message to " + c.Name
+	}
+	switch m.mode {
+	case "INSERT":
+		hint, color = "Enter send · Esc stop writing", t.Modes[m.mode]
+	case "COMMAND":
+		title, hint, color = "Command", "Enter run · Esc cancel", t.Modes[m.mode]
+	case "SEARCH":
+		title, hint, color = "Search chats", "Enter select · Esc cancel", t.Modes[m.mode]
+	}
+	line := m.sty(color, t.Bg)
+	label := t.Dim
+	if color != t.Border {
+		label = color
+	}
+	title = " " + ansi.TruncateWc(title, m.w-6, "…") + " "
+	top := line.Render("╭─") + m.sty(label, t.Bg).Bold(true).Render(title) +
+		line.Render(strings.Repeat("─", m.w-4-ansi.StringWidthWc(title))+"─╮")
+	bottom := line.Render("╰" + strings.Repeat("─", m.w-2) + "╯")
+	if hint != "" && ansi.StringWidthWc(hint) <= m.w-6 {
+		hint = " " + hint + " "
+		bottom = line.Render("╰"+strings.Repeat("─", m.w-3-ansi.StringWidthWc(hint))) +
+			m.sty(t.Dim, t.Bg).Render(hint) + line.Render("─╯")
+	}
+	pad := m.sty("", t.Bg).Render(" ")
+	return top + "\n" + line.Render("│") + pad + m.inputLine(m.w-4, true) + pad + line.Render("│") + "\n" + bottom
+}
+
+// inputLine is what is being typed, exactly w cells wide. In the box the chat's name is in
+// the border, so the prompt is just an arrow.
+func (m *model) inputLine(w int, inBox bool) string {
 	t := m.th()
 	cursor := m.sty(t.Bg, t.Fg).Render(" ")
 	var s string
@@ -433,24 +488,31 @@ func (m *model) inputLine() string {
 			name = c.Name
 		}
 		s = m.sty(t.Active, t.Bg).Render(" [" + name + "] ")
+		if inBox {
+			s = m.sty(t.Active, t.Bg).Bold(true).Render("› ")
+		}
 		switch {
 		case m.mode == "INSERT":
 			// show the tail of a long draft so the cursor stays visible
 			d := text.CleanLine(string(m.draft))
-			room := m.w - ansi.StringWidthWc(s) - 2
-			if w := ansi.StringWidthWc(d); w > room {
-				d = ansi.TruncateLeftWc(d, w-room, "…")
+			room := w - ansi.StringWidthWc(s) - 2
+			if dw := ansi.StringWidthWc(d); dw > room {
+				d = ansi.TruncateLeftWc(d, dw-room, "…")
 			}
 			s += m.sty(t.Fg, t.Bg).Render(d) + cursor
 		case len(m.draft) > 0 && m.status != "":
 			s += m.sty(t.Fg, t.Bg).Render(text.CleanLine(string(m.draft))) + m.sty(t.Warn, t.Bg).Render("  "+m.status)
 		case len(m.draft) > 0:
 			s += m.sty(t.Fg, t.Bg).Render(text.CleanLine(string(m.draft)))
+		case inBox && m.status == "" && m.openChatPtr() != nil:
+			s += m.sty(t.Dim, t.Bg).Render("press i to write a message")
+		case !inBox && m.status == "":
+			s += m.sty(t.Dim, t.Bg).Render("? for keys")
 		default:
 			s += m.sty(t.Dim, t.Bg).Render(m.status)
 		}
 	}
-	return m.fit(s, m.w, t.Bg)
+	return m.fit(s, w, t.Bg)
 }
 
 func (m *model) loginView() string {
