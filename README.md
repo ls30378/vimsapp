@@ -35,7 +35,8 @@ vimsapp used to be called wa-tui. On first start it moves `~/.local/share/wa-tui
 | `l` / `Enter` | open chat |
 | `h` | back to chat list |
 | `J` / `K` | next / previous chat |
-| `i` | write a message, `Enter` sends, `Esc` back to NORMAL, `Ctrl-w` / `Ctrl-u` delete word / line |
+| `i` | write a message, `Enter` sends, `Esc` back to NORMAL, `Ctrl-w` / `Ctrl-u` delete word / everything |
+| `Alt-Enter` or `Ctrl-j` (INSERT) | new line; the input grows to 4 lines, then scrolls |
 | `:` + 2 letters (INSERT) | emoji suggestions, like WhatsApp: `Tab`/`→`/`Ctrl-n` next, `Shift-Tab`/`←`/`Ctrl-p` previous, `Enter` insert, `Esc` close. A full code like `:thumbsup:` is replaced as you type the closing `:`. While the row is open, Enter picks an emoji; to send a message ending in a word like `:ok`, press Esc first |
 | `/` | search chats |
 | `Space e` | show / hide chat list |

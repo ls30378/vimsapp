@@ -204,11 +204,11 @@ func TestFailedSendKeepsTheText(t *testing.T) {
 	}
 }
 
-func TestPasteNewlinesBecomeSpaces(t *testing.T) {
+func TestPasteKeepsLineBreaks(t *testing.T) {
 	m := testModel(t)
 	press(m, "i")
-	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("line one\nline two"), Paste: true})
-	if string(m.draft) != "line one line two" {
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("line one\r\nline two\rline three"), Paste: true})
+	if string(m.draft) != "line one\nline two\nline three" {
 		t.Fatalf("draft %q", string(m.draft))
 	}
 }

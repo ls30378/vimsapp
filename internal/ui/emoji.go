@@ -67,7 +67,7 @@ func emojiQuery(draft []rune) (start int, query string, ok bool) {
 	for i >= 0 && isEmojiNameRune(draft[i]) {
 		i--
 	}
-	if i < 0 || draft[i] != ':' || (i > 0 && draft[i-1] != ' ') {
+	if i < 0 || draft[i] != ':' || (i > 0 && draft[i-1] != ' ' && draft[i-1] != '\n') {
 		return 0, "", false
 	}
 	q := string(draft[i+1:])

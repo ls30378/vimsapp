@@ -29,6 +29,9 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 	return m.keyNormal(s)
 }
 
+// newlines makes the line breaks in pasted text plain \n: terminals may send \r.
+var newlines = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
 func (m *model) keyInsert(k tea.KeyMsg, s string) tea.Cmd {
 	if m.keyEmoji(s) {
 		return nil
@@ -44,6 +47,8 @@ func (m *model) keyInsert(k tea.KeyMsg, s string) tea.Cmd {
 		}
 		m.draft, m.scroll, m.status, m.emoMatches, m.emoClosed = nil, 0, "sending…", nil, -1
 		return m.wa.Send(m.openJID, text)
+	case "alt+enter", "ctrl+j": // ctrl+j too: window managers often take Alt-Enter
+		m.draft = append(m.draft, '\n')
 	case "backspace":
 		if n := len(m.draft); n > 0 {
 			last := m.draft[n-1]
@@ -57,7 +62,9 @@ func (m *model) keyInsert(k tea.KeyMsg, s string) tea.Cmd {
 		m.draft = nil
 	case "ctrl+w":
 		d := strings.TrimRight(string(m.draft), " ")
-		if i := strings.LastIndexByte(d, ' '); i >= 0 {
+		if line, ok := strings.CutSuffix(d, "\n"); ok {
+			m.draft = []rune(line) // at the start of a line: join it to the one above
+		} else if i := strings.LastIndexAny(d, " \n"); i >= 0 {
 			m.draft = []rune(d[:i+1])
 		} else {
 			m.draft = nil
@@ -66,7 +73,7 @@ func (m *model) keyInsert(k tea.KeyMsg, s string) tea.Cmd {
 		m.draft = append(m.draft, ' ')
 	default:
 		if k.Type == tea.KeyRunes || k.Type == tea.KeySpace {
-			m.draft = append(m.draft, []rune(strings.ReplaceAll(string(k.Runes), "\n", " "))...)
+			m.draft = append(m.draft, []rune(newlines.Replace(string(k.Runes)))...)
 		}
 	}
 	m.updateEmoji()

@@ -64,9 +64,52 @@ func (m *model) boxed() bool { return m.h >= 12 && m.w >= 30 }
 
 func (m *model) logHeight() int {
 	if m.boxed() {
-		return m.h - 5
+		return m.h - 4 - len(m.inputRows())
 	}
 	return max(1, m.h-3)
+}
+
+// maxInputRows is how tall the input grows before it scrolls.
+const maxInputRows = 4
+
+// inputRows is the text in the box, one entry per row: a long draft wraps, and past
+// maxInputRows only its end shows, where the typing happens.
+func (m *model) inputRows() []string {
+	if m.mode == "COMMAND" || m.mode == "SEARCH" {
+		return []string{""} // one row; inputLine draws it
+	}
+	rows := wrapDraft(text.Clean(string(m.draft)), m.w-4-2-1) // borders and padding, prompt, cursor
+	if len(rows) > maxInputRows {
+		rows = rows[len(rows)-maxInputRows:]
+	}
+	return rows
+}
+
+// wrapDraft breaks s into rows of at most w cells, at spaces where it can. Unlike the wrapping
+// of messages it keeps every space, so the cursor moves with each key.
+func wrapDraft(s string, w int) []string {
+	var rows []string
+	for _, line := range strings.Split(s, "\n") {
+		row, width, space := []rune{}, 0, 0 // space: where the word being added starts
+		for _, r := range line {
+			rw := ansi.StringWidthWc(string(r))
+			for width+rw > w && len(row) > 0 { // again if the word carried over still leaves no room
+				cut := len(row)
+				if r != ' ' && space > 0 {
+					cut = space
+				}
+				rows = append(rows, string(row[:cut]))
+				row = append([]rune{}, row[cut:]...)
+				width, space = ansi.StringWidthWc(string(row)), 0
+			}
+			row, width = append(row, r), width+rw
+			if r == ' ' {
+				space = len(row)
+			}
+		}
+		rows = append(rows, string(row))
+	}
+	return rows
 }
 
 func (m *model) View() string {
@@ -454,11 +497,16 @@ func (m *model) inputBox() string {
 	}
 	switch m.mode {
 	case "INSERT":
-		hint, color = "Enter send · Esc stop writing", t.Modes[m.mode]
+		hint, color = "Enter send · Alt-Enter new line · Esc stop writing", t.Modes[m.mode]
 	case "COMMAND":
 		title, hint, color = "Command", "Enter run · Esc cancel", t.Modes[m.mode]
 	case "SEARCH":
 		title, hint, color = "Search chats", "Enter select · Esc cancel", t.Modes[m.mode]
+	}
+	// a draft fills the box, so what happened (a failed send, say) goes in the bottom edge
+	hintColor := t.Dim
+	if m.status != "" && len(m.draft) > 0 && (m.mode == "NORMAL" || m.mode == "INSERT") {
+		hint, hintColor = ansi.TruncateWc(m.status, m.w-6, "…"), t.Warn
 	}
 	line := m.sty(color, t.Bg)
 	label := t.Dim
@@ -472,14 +520,42 @@ func (m *model) inputBox() string {
 	if hint != "" && ansi.StringWidthWc(hint) <= m.w-6 {
 		hint = " " + hint + " "
 		bottom = line.Render("╰"+strings.Repeat("─", m.w-3-ansi.StringWidthWc(hint))) +
-			m.sty(t.Dim, t.Bg).Render(hint) + line.Render("─╯")
+			m.sty(hintColor, t.Bg).Render(hint) + line.Render("─╯")
 	}
+	side := line.Render("│")
 	pad := m.sty("", t.Bg).Render(" ")
-	return top + "\n" + line.Render("│") + pad + m.inputLine(m.w-4, true) + pad + line.Render("│") + "\n" + bottom
+	var b strings.Builder
+	b.WriteString(top)
+	for _, row := range m.boxRows() {
+		b.WriteString("\n" + side + pad + m.fit(row, m.w-4, t.Bg) + pad + side)
+	}
+	b.WriteString("\n" + bottom)
+	return b.String()
 }
 
-// inputLine is what is being typed, exactly w cells wide. In the box the chat's name is in
-// the border, so the prompt is just an arrow.
+// boxRows is what goes inside the box: the draft, or one line for anything else.
+func (m *model) boxRows() []string {
+	t := m.th()
+	if m.mode == "COMMAND" || m.mode == "SEARCH" || (m.mode != "INSERT" && len(m.draft) == 0) {
+		return []string{m.inputLine(m.w-4, true)}
+	}
+	rows := m.inputRows()
+	for i, row := range rows {
+		prompt := "  "
+		if i == 0 {
+			prompt = "› "
+		}
+		rows[i] = m.sty(t.Active, t.Bg).Bold(true).Render(prompt) + m.sty(t.Fg, t.Bg).Render(row)
+	}
+	if m.mode == "INSERT" {
+		rows[len(rows)-1] += m.sty(t.Bg, t.Fg).Render(" ")
+	}
+	return rows
+}
+
+// inputLine is the input on one line, exactly w cells wide: all of it in a small terminal,
+// and in the box everything but a draft. There the chat's name is in the border, so the
+// prompt is just an arrow.
 func (m *model) inputLine(w int, inBox bool) string {
 	t := m.th()
 	cursor := m.sty(t.Bg, t.Fg).Render(" ")
