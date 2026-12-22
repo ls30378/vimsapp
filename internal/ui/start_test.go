@@ -163,3 +163,103 @@ func TestAFileNeedsAnOpenChat(t *testing.T) {
 		t.Fatalf("files %d, open %q, status %q", len(m.files), m.openJID, m.status)
 	}
 }
+
+func TestKeysOpenOnlyTheChatThatIsHighlighted(t *testing.T) {
+	search := func(t *testing.T, s string) *model {
+		m, _ := startModel(t)
+		press(m, "/")
+		typeText(m, s)
+		press(m, "enter")
+		return m
+	}
+	for _, k := range []string{"l", "enter", "i"} {
+		m := search(t, "xyz")
+		if !strings.Contains(screen(m), "no chat matches /xyz · Esc shows all") {
+			t.Errorf("screen\n%s", screen(m))
+		}
+		press(m, k)
+		if m.openJID != "" || m.mode != "NORMAL" || m.chat(ana).Unread != 2 || !strings.Contains(m.status, "no chat matches") {
+			t.Errorf("%s without a match: open %q, mode %s, status %q", k, m.openJID, m.mode, m.status)
+		}
+		press(m, "esc", k)
+		if m.openJID != ana {
+			t.Errorf("%s after Esc: open %q", k, m.openJID)
+		}
+
+		m = search(t, "fam")
+		press(m, k)
+		if m.openJID != fam {
+			t.Errorf("%s with a match: open %q", k, m.openJID)
+		}
+
+		// J opens a chat that the filter hides; the list then highlights its first row
+		m = search(t, "fam")
+		press(m, "J", "h")
+		if m.openJID != ana {
+			t.Fatalf("open %q", m.openJID)
+		}
+		press(m, k)
+		if m.openJID != fam {
+			t.Errorf("%s should open the highlighted chat, open %q", k, m.openJID)
+		}
+	}
+	// with another chat open, i must not start writing to that one
+	m, _ := startModel(t)
+	press(m, "l", "/")
+	typeText(m, "xyz")
+	press(m, "enter", "i")
+	if m.mode != "NORMAL" || m.openJID != ana {
+		t.Errorf("mode %s, open %q", m.mode, m.openJID)
+	}
+}
+
+func TestAChatBehindAnotherPageStaysClosed(t *testing.T) {
+	for _, k := range []string{"l", "enter", "i"} {
+		m, _ := startModel(t)
+		m.Update(tea.WindowSizeMsg{Width: 45, Height: 14})
+		press(m, "?")
+		if strings.Contains(screen(m), "Ana Kelmendi") {
+			t.Fatalf("the help should cover the list:\n%s", screen(m))
+		}
+		press(m, k)
+		if m.openJID != "" || m.mode != "NORMAL" || !strings.Contains(screen(m), "Ana Kelmendi") {
+			t.Errorf("%s on the help: open %q, mode %s", k, m.openJID, m.mode)
+		}
+		press(m, k)
+		if m.openJID != ana {
+			t.Errorf("%s on the list: open %q", k, m.openJID)
+		}
+
+		m, _ = startModel(t) // wide: the list stays beside the help
+		press(m, "?", k)
+		if m.openJID != ana {
+			t.Errorf("%s in a wide window: open %q", k, m.openJID)
+		}
+
+		p := newPluginModel(t, t.TempDir())
+		p.closeChat()
+		p.command("plugin")
+		p.press(k)
+		if p.openJID != "" || p.plug.page != "" || p.mode != "NORMAL" {
+			t.Errorf("%s on the plugin page: open %q, page %q, mode %s", k, p.openJID, p.plug.page, p.mode)
+		}
+	}
+}
+
+func TestSearchInAListOfOneRow(t *testing.T) {
+	m, _ := startModel(t)
+	m.Update(tea.WindowSizeMsg{Width: 60, Height: 4})
+	press(m, "/")
+	typeText(m, "fam")
+	if !strings.Contains(screen(m), "Family") {
+		t.Errorf("the match should show:\n%s", screen(m))
+	}
+	typeText(m, "xyz")
+	if !strings.Contains(screen(m), "no match") {
+		t.Errorf("screen\n%s", screen(m))
+	}
+	press(m, "enter", "/", "esc")
+	if m.status != "" {
+		t.Errorf("the search is over, status %q", m.status)
+	}
+}

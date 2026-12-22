@@ -192,6 +192,24 @@ func (m *model) selIndex(list []*store.Chat) int {
 	return 0
 }
 
+// openSelected opens the chat that is highlighted in the list, or says why there is none. If the
+// help covers the list, it only shows the list: opening marks a chat as read.
+func (m *model) openSelected() (cmd tea.Cmd, ok bool) {
+	if m.help && m.w < listW+1+30 {
+		m.help = false
+		return nil, false
+	}
+	list := m.visible()
+	if len(list) == 0 {
+		m.status = "no chats yet"
+		if m.filter != "" {
+			m.status = "no chat matches /" + text.CleanLine(m.filter) + " · Esc shows all"
+		}
+		return nil, false
+	}
+	return m.openChat(list[m.selIndex(list)].JID), true
+}
+
 func (m *model) moveSel(d int) {
 	list := m.visible()
 	if len(list) == 0 {

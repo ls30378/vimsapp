@@ -279,7 +279,7 @@ func (m *model) listLines(w, h int, focus bool) []string {
 	lines := make([]string, h)
 	list := m.visible()
 	row := 0
-	if m.filter != "" {
+	if m.filter != "" && h > 1 { // a single row is for the chat
 		lines[row] = m.sty(t.Search, t.Bg).Render(" /" + m.filter)
 		row++
 	}

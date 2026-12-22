@@ -148,6 +148,8 @@ func (m *model) keyPrompt(k tea.KeyMsg, s string) tea.Cmd {
 			m.status = fmt.Sprintf("%d match", len(m.visible()))
 			if list := m.visible(); len(list) > 0 {
 				m.selJID = list[0].JID
+			} else {
+				m.openSelected() // only says that there is none
 			}
 			return nil
 		}
@@ -278,7 +280,8 @@ func (m *model) keyNormal(s string) tea.Cmd {
 		}
 	case "l", "enter", "right":
 		if list {
-			return m.openChat(m.selJID)
+			cmd, _ := m.openSelected()
+			return cmd
 		}
 		if m.openJID == "" { // show which chat that would be before opening it, which marks it as read
 			m.focusOn, m.cfg.ShowList = "list", true
@@ -311,7 +314,10 @@ func (m *model) keyNormal(s string) tea.Cmd {
 	case "i", "a":
 		var cmd tea.Cmd
 		if list {
-			cmd = m.openChat(m.selJID)
+			var ok bool
+			if cmd, ok = m.openSelected(); !ok {
+				return nil
+			}
 		}
 		if m.openJID == "" {
 			m.status = "open a chat first"
@@ -325,6 +331,7 @@ func (m *model) keyNormal(s string) tea.Cmd {
 		m.listPlugins()
 	case "/":
 		m.mode, m.cmd, m.filter, m.focusOn, m.cfg.ShowList, m.help = "SEARCH", nil, "", "list", true, false
+		m.status = "" // it may be about the search before
 	case "?":
 		m.help = !m.help
 	case "esc":

@@ -601,6 +601,9 @@ func (m *model) keyPluginPage(k tea.KeyMsg, s string) (bool, tea.Cmd) {
 	}
 	if p.page != "" {
 		p.page = ""
+		if m.focusOn == "list" && slices.Contains([]string{"l", "right", "i", "a"}, s) {
+			return true, nil // the page covered the chat that these would open
+		}
 		return s == "esc" || s == "q" || s == "enter", nil // other keys also do what they do
 	}
 	return false, nil
