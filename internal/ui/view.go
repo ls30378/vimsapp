@@ -27,25 +27,26 @@ func (m *model) sty(fg, bg string) lipgloss.Style {
 	return s
 }
 
+// cut shortens s to at most w cells. TruncateWc alone isn't enough: with some mixes of
+// combining characters what it returns is wider than asked, so cut further until it fits.
+func cut(s string, w int) string {
+	short := s
+	for n := w; ansi.StringWidthWc(short) > w; n-- {
+		if n < 0 {
+			return ""
+		}
+		short = ansi.TruncateWc(s, n, "…")
+	}
+	return short
+}
+
 // fit pads or cuts s to exactly w cells, painting the padding with bg.
 func (m *model) fit(s string, w int, bg string) string {
 	if w <= 0 {
 		return ""
 	}
-	sw := ansi.StringWidthWc(s)
-	if sw > w {
-		// a wide character on the cut leaves the result one cell short: pad that too. Some mixes
-		// of combining characters come out wider than asked, so cut further until it fits.
-		full := s
-		for n := w; sw > w && n >= 0; n-- {
-			s = ansi.TruncateWc(full, n, "…")
-			sw = ansi.StringWidthWc(s)
-		}
-		if sw > w {
-			s, sw = "", 0
-		}
-	}
-	return s + m.sty("", bg).Render(strings.Repeat(" ", w-sw))
+	s = cut(s, w) // may come out a cell short, when a wide character is on the cut
+	return s + m.sty("", bg).Render(strings.Repeat(" ", w-ansi.StringWidthWc(s)))
 }
 
 func (m *model) nick(name string) string {
@@ -513,7 +514,7 @@ func (m *model) inputBox() string {
 	if color != t.Border {
 		label = color
 	}
-	title = " " + ansi.TruncateWc(title, m.w-6, "…") + " "
+	title = " " + cut(title, m.w-6) + " "
 	top := line.Render("╭─") + m.sty(label, t.Bg).Bold(true).Render(title) +
 		line.Render(strings.Repeat("─", m.w-4-ansi.StringWidthWc(title))+"─╮")
 	bottom := line.Render("╰" + strings.Repeat("─", m.w-2) + "╯")

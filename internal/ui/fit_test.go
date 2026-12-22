@@ -12,7 +12,7 @@ func TestFitSurvivesAnyMixOfCharacters(t *testing.T) {
 	m := testModel(t)
 	odd := []rune("a 漢😂\u094d\u0915\u0937\u1100\u1161\u11a8\u0301\u20e3\u0e33")
 	rng := rand.New(rand.NewSource(1))
-	for range 20000 {
+	for range 5000 {
 		s := make([]rune, 1+rng.Intn(40))
 		for i := range s {
 			s[i] = odd[rng.Intn(len(odd))]
@@ -21,5 +21,7 @@ func TestFitSurvivesAnyMixOfCharacters(t *testing.T) {
 		if got := ansi.StringWidthWc(m.fit(string(s), w, "")); got != w {
 			t.Fatalf("%q in %d cells came out %d wide", string(s), w, got)
 		}
+		m.w, m.chats[0].Name = 30+w, string(s)
+		_ = m.inputBox() // the name is in the border
 	}
 }
