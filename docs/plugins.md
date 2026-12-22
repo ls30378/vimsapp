@@ -68,7 +68,7 @@ Run `:plugin enable my-themes`, and choose the theme with `:colo my-themes/mint`
 
 List only the colours you want to change. The others come from the theme named in `base`: `whatsapp`, `tokyonight`, `gruvbox`, `nord`, `rosepine`, `catppuccin` or `latte`. Without a `base`, or with one that doesn't exist, they come from `whatsapp`. A colour whose name is misspelt is ignored.
 
-The name of a theme has 1 to 40 of `a-z`, `0-9` and `-`. A plugin can add 20 themes.
+The name of a theme has 1 to 40 of `a-z`, `0-9` and `-`, but can't be `vimsapp` or `whatsapp`. A plugin can add 20 themes.
 
 [`theme-example`](../plugins/theme-example/init.lua) has all the colours, with what they are for. To start from it, copy its folder under a new name and change `name` in its `plugin.json` to the same.
 
@@ -132,7 +132,7 @@ A plugin can add 50 commands and 50 keys. An error in one of these calls stops t
 
 #### `vimsapp.say(text)`
 
-Shows a text in the status line, after the plugin's name, cut at 200 columns. In events and timers it works once a second; what comes sooner is dropped.
+Shows a text in the status line, after the plugin's name, cut at 200 columns. Outside a command or key it works once a second; what comes sooner is dropped.
 
 #### `vimsapp.status(text)`
 
@@ -220,7 +220,7 @@ Returns what the plugin stored under a name, or nothing.
 
 Stores a text, number, boolean or table, also for after a restart. `nil` removes it. A key has up to 200 bytes, and a plugin can store 1 MB, counted as JSON. Removing the plugin with `:plugin remove` deletes it all.
 
-Tables are kept as JSON, which has only lists and tables with texts as keys. A table with the keys 1, 2, 3 and so on stays a list. In any other table, numbers become texts: after storing `{[12345] = true}` you get `t["12345"]`. Tables can be nested 16 deep. The same goes for `vimsapp.json`.
+Tables are kept as JSON, which has only lists and tables with texts as keys. A table with the keys 1, 2, 3 and so on, without gaps, stays a list. In any other table, number keys become texts: after storing `{[12345] = true}` you get `t["12345"]`. Tables can be nested 16 deep. The same goes for `vimsapp.json`.
 
 ```lua
 vimsapp.key("c", "count", function()
