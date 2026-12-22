@@ -2,6 +2,11 @@
 
 A WhatsApp client for the terminal, with vim keys. It signs in as a **linked device**, like WhatsApp Web, so your phone stays the main device.
 
+- Read and write in your chats and groups without leaving the keyboard.
+- **Send photos, videos, audio and documents**: drop a file on the terminal, press `Enter`. [More](#sending-photos-videos-and-files)
+- See ticks, desktop notifications and emoji suggestions.
+- Pick a theme or make your own, and add [plugins](#plugins).
+
 ![vimsapp with a group chat open, messages shown as bubbles](docs/screenshot.png)
 
 *With `:set bubbles` and `:set preview`; both are off at first. The chats are made up.*
@@ -69,6 +74,7 @@ vimsapp used to be called wa-tui. On first start it moves `~/.local/share/wa-tui
 | `i` | write a message, `Enter` sends, `Esc` back to NORMAL, `Ctrl-w` / `Ctrl-u` delete word / everything |
 | `Alt-Enter` or `Ctrl-j` (INSERT) | new line; the input grows to 4 lines, then scrolls |
 | `:` + 2 letters (INSERT) | emoji suggestions, like WhatsApp: `Tab`/`→`/`Ctrl-n` next, `Shift-Tab`/`←`/`Ctrl-p` previous, `Enter` insert, `Esc` close. A full code like `:thumbsup:` is replaced as you type the closing `:`. While the row is open, Enter picks an emoji; to send a message ending in a word like `:ok`, press Esc first |
+| drop a file, or paste its full path | attach it to the message, `Enter` sends |
 | `/` | search chats |
 | `Space e` | show / hide chat list |
 | `Space i` | show / hide info panel |
@@ -93,9 +99,26 @@ vimsapp used to be called wa-tui. On first start it moves `~/.local/share/wa-tui
 
 Your messages show `✓` once sent, `✓✓` when delivered and a coloured `✓✓` when read. In groups they stay at `✓`. Read ticks need read receipts turned on, as on the phone.
 
-## Sending files
+## Sending photos, videos and files
 
-Drop a file on the terminal, or paste its full path: it shows above the message, and nothing is sent until you press `Enter`. What you type goes along as the caption of the first file. `Backspace` in an empty message removes the last file. JPEG and PNG go as photos, MP4 as video, MP3, M4A and Opus as audio, anything else as a document, up to 100 MB each. Photos and videos are sent without their hidden details, such as the position and the time they were taken (a GPS track recorded inside a video, as action cameras do, stays); documents go exactly as they are. If sending fails, the files that didn't go come back to the input. If the connection is lost before WhatsApp answers, or no answer comes in time, a message or file may have arrived all the same. It comes back to the input too, marked "May have arrived": check on your phone before you send it again. While a message or file is going out, `:q` doesn't quit; `:q!` quits anyway.
+Open a chat and drop a file on the terminal, or paste its full path. It shows above the message, and nothing is sent until you press `Enter`. You can add several files, one at a time; `Backspace` in an empty message removes the last one.
+
+| File | Sent as |
+|---|---|
+| JPEG, PNG | photo |
+| MP4 | video |
+| MP3, M4A, Opus | audio |
+| anything else | document |
+
+- Each file can be up to 100 MB.
+- What you type goes along as the caption of the first file. Audio has no caption: if the first file is audio, the text is sent as a message of its own.
+- Photos and videos are sent without their hidden details, such as the position and the time they were taken. A GPS track recorded inside a video, as action cameras do, stays. Documents go exactly as they are.
+- If sending fails, the files that didn't go come back to the input.
+- While a message or file is going out, `:q` doesn't quit; `:q!` quits anyway.
+
+If the connection is lost before WhatsApp answers, or no answer comes in time, a message or file may have arrived all the same. It comes back to the input too, marked "May have arrived": check on your phone before you send it again.
+
+vimsapp can't show or download the photos and files you receive yet.
 
 ## Notifications
 
@@ -142,7 +165,7 @@ Then run `:plugin enable quick-replies` in vimsapp. Your texts go in `~/.config/
 
 ## Not yet
 
-Media download/preview, replies/quotes, reactions, edits/deletes.
+Downloading or previewing media, replies/quotes, reactions, edits/deletes.
 
 ## Contributing
 
