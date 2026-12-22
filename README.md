@@ -10,7 +10,9 @@ Built on [whatsmeow](https://github.com/tulir/whatsmeow), an unofficial library 
 make run          # build bin/vimsapp and start it
 ```
 
-`make help` lists the other targets: `offline` (browse the cache without connecting), `debug`, `test`, `race`, `check` (format, vet and race tests, before a commit), `install`, `clean`.
+`make help` lists the other targets: `offline` (browse the cache without connecting), `debug`, `test`, `race`, `check` (format, vet and race tests, before a commit), `hooks`, `install`, `clean`.
+
+`make hooks` installs the git hooks, which need [lefthook](https://lefthook.dev). They format and vet staged Go code, run `make check` before a push, and require commit messages like `feat(ui): add a scrollbar`: type, scope, at most 72 characters.
 
 On first start it shows a QR code: on your phone open **Settings → Linked devices → Link a device** and scan it. If the QR won't scan in your terminal, use a pairing code instead:
 

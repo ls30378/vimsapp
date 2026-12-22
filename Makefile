@@ -3,7 +3,7 @@ PKG  := ./cmd/vimsapp
 DATA ?= $(or $(XDG_DATA_HOME),$(HOME)/.local/share)/vimsapp
 
 .DEFAULT_GOAL := build
-.PHONY: build run offline debug test race vet fmt fmt-check check install clean help
+.PHONY: build run offline debug test race vet fmt fmt-check check hooks install clean help
 
 help: ## list the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-10s %s\n", $$1, $$2}'
@@ -36,6 +36,9 @@ fmt-check: ## fail if any file isn't formatted
 	@out=$$(gofmt -l cmd internal); if [ -n "$$out" ]; then echo "not formatted:"; echo "$$out"; exit 1; fi
 
 check: fmt-check vet race ## everything to run before a commit
+
+hooks: ## install the git hooks (needs lefthook)
+	lefthook install
 
 install: ## install vimsapp into $(go env GOPATH)/bin
 	go install -trimpath $(PKG)

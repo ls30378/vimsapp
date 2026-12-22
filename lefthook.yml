@@ -1,0 +1,25 @@
+# Git hooks, installed by `make hooks`. Needs lefthook (`brew install lefthook`).
+# Skip one with LEFTHOOK_EXCLUDE=<name>, all with LEFTHOOK=0.
+pre-commit:
+  piped: true # format first, then check what will really be committed
+  jobs:
+    - name: gofmt
+      glob: '*.go'
+      run: gofmt -w {staged_files}
+      stage_fixed: true
+      skip: [merge, rebase]
+
+    - name: vet
+      glob: '{*.go,go.mod,go.sum}'
+      run: go vet ./...
+      skip: [merge, rebase]
+
+commit-msg:
+  jobs:
+    - name: conventional-commit
+      run: scripts/commit-msg.sh {1}
+
+pre-push:
+  jobs:
+    - name: check
+      run: make check
