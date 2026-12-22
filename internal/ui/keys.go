@@ -16,7 +16,7 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 	s := k.String()
 	if m.login {
 		if s == "ctrl+c" || s == "q" {
-			return tea.Quit
+			return m.quitNow()
 		}
 		return nil
 	}
@@ -352,7 +352,7 @@ func (m *model) exec(c string) tea.Cmd {
 	case strings.HasPrefix(c, "plugin "):
 		return m.execPlugin(strings.TrimSpace(c[len("plugin "):]))
 	case c == "q!" || c == "qa!":
-		return tea.Quit
+		return m.quitNow()
 	case c == "q" || c == "qa" || c == "wq":
 		return m.quit()
 	case c == "read":

@@ -113,6 +113,7 @@ type model struct {
 	plug *plugins // nil if plugins can't be used
 
 	notify     func(title, body string) error
+	quitting   bool // vimsapp is about to end
 	blurred    bool // the terminal said it lost focus; stays false if it never reports focus
 	notifyWarn bool // a failed notification was already reported
 }
@@ -351,24 +352,30 @@ func (m *model) openChat(jid string) tea.Cmd {
 		m.pluginEvent(evChatOpened, c, nil)
 	}
 	m.openJID, m.selJID, m.focusOn, m.scroll, m.help = jid, jid, "chat", 0, false
-	var cmds []tea.Cmd
-	if c.Unread > 0 {
-		var unread []store.Msg
-		for i := len(c.Msgs) - 1; i >= 0 && len(unread) < c.Unread; i-- {
-			if !c.Msgs[i].FromMe {
-				unread = append(unread, c.Msgs[i])
-			}
-		}
-		if n := len(unread); n > 0 {
-			m.newFrom = unread[n-1].ID // the oldest one
-		}
-		m.clearUnread(c)
-		cmds = append(cmds, m.wa.MarkRead(jid, unread))
-	}
+	cmds := []tea.Cmd{m.readOpen()}
 	if c.Group && c.Members == nil {
 		cmds = append(cmds, m.wa.Members(jid))
 	}
 	return tea.Batch(cmds...)
+}
+
+// readOpen marks the unread messages of the open chat as read.
+func (m *model) readOpen() tea.Cmd {
+	c := m.openChatPtr()
+	if c == nil || c.Unread == 0 {
+		return nil
+	}
+	var unread []store.Msg
+	for i := len(c.Msgs) - 1; i >= 0 && len(unread) < c.Unread; i-- {
+		if !c.Msgs[i].FromMe {
+			unread = append(unread, c.Msgs[i])
+		}
+	}
+	if n := len(unread); n > 0 {
+		m.newFrom = unread[n-1].ID // the oldest one
+	}
+	m.clearUnread(c)
+	return m.wa.MarkRead(c.JID, unread)
 }
 
 // closeChat leaves no chat open, as at the start: only the user opens one, since that marks it
@@ -422,6 +429,26 @@ func (m *model) toggleList() {
 // ---------- update ----------
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	covered := m.covered()
+	_, cmd := m.update(msg)
+	if covered && !m.quitting && m.chatShown() { // what came in behind the other page is on screen now
+		cmd = tea.Batch(cmd, m.readOpen())
+	}
+	return m, cmd
+}
+
+// covered reports whether the help, a page or question about plugins, or the list of commands
+// hides messages. That list lies over the newest ones.
+func (m *model) covered() bool {
+	return m.help || m.mode == "COMMAND" || (m.plug != nil && (m.plug.ask != nil || m.plug.page != ""))
+}
+
+// chatShown reports whether the user is looking at the messages of the open chat.
+func (m *model) chatShown() bool {
+	return m.openJID != "" && m.focusOn == "chat" && !m.covered()
+}
+
+func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	debugMsg(m, msg)
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -541,7 +568,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // alert shows a desktop notification for a new message, unless its chat is being looked at.
 func (m *model) alert(msg store.Msg) tea.Cmd {
 	c := m.chat(msg.Chat)
-	if !m.cfg.Notify || c == nil || (!m.blurred && c.JID == m.openJID && m.focusOn == "chat") {
+	if !m.cfg.Notify || c == nil || (!m.blurred && c.JID == m.openJID && m.chatShown()) {
 		return nil
 	}
 	title, body := c.Name, msg.Text
@@ -582,8 +609,8 @@ func (m *model) addMsg(msg store.Msg) tea.Cmd {
 	}
 	for i := len(c.Msgs) - 1; i >= 0 && i >= len(c.Msgs)-20; i-- {
 		if c.Msgs[i].ID == msg.ID { // already shown, e.g. by a reload that raced this message
-			if !msg.FromMe && c.JID == m.openJID && m.focusOn == "chat" && c.Unread > 0 {
-				m.clearUnread(c)
+			if !msg.FromMe && c.JID == m.openJID && m.chatShown() {
+				return m.readOpen()
 			}
 			return nil
 		}
@@ -597,7 +624,7 @@ func (m *model) addMsg(msg store.Msg) tea.Cmd {
 	if msg.FromMe {
 		return nil
 	}
-	if c.JID == m.openJID && m.focusOn == "chat" {
+	if c.JID == m.openJID && m.chatShown() {
 		m.clearUnread(c)
 		return m.wa.MarkRead(c.JID, []store.Msg{msg})
 	}

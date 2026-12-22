@@ -111,6 +111,11 @@ func (m *model) quit() tea.Cmd {
 		m.status = "plugins are still looking at your text · :q! quits without sending it"
 		return nil
 	}
+	return m.quitNow()
+}
+
+func (m *model) quitNow() tea.Cmd {
+	m.quitting = true
 	return tea.Quit
 }
 
