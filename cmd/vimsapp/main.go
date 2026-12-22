@@ -26,6 +26,7 @@ import (
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == plugin.HostArg { // started by the app, for one plugin
+		signal.Ignore(syscall.SIGHUP) // when the terminal closes, the app still lets plugins say goodbye
 		if err := plugin.Host(os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
