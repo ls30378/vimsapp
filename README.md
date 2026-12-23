@@ -1,5 +1,10 @@
 # vimsapp
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+  <img src="docs/logo-light.svg" alt="vimsapp logo: a chat bubble with a prompt and a cursor in it" width="434">
+</picture>
+
 A WhatsApp client for the terminal, with vim keys. It signs in as a **linked device**, like WhatsApp Web, so your phone stays the main device.
 
 - Read and write in your chats and groups without leaving the keyboard.

@@ -403,8 +403,7 @@ func (m *model) logLines(w, h int) []string {
 				hint = "no chat open · h shows your chats"
 			}
 		}
-		out[h/2] = m.sty(t.Dim, t.Bg).Render(cut("  "+hint, w))
-		return out
+		return m.welcome(hint, w, h)
 	}
 	var lines []string
 	var lastDay string
