@@ -1,9 +1,16 @@
 name: release
 
-# A version tag such as v0.1.0 publishes a release. Started by hand, it only builds one.
+# Publishes the release of a version: release-please.yml calls it when its pull request is merged.
+# A version tag pushed by hand, such as v1.0.0-rc.1, does the same. Started by hand, it only builds.
 on:
   push:
     tags: ['v*']
+  workflow_call:
+    inputs:
+      tag:
+        description: the version tag to publish
+        required: true
+        type: string
   workflow_dispatch:
 
 permissions:
@@ -12,6 +19,8 @@ permissions:
 jobs:
   check:
     uses: ./.github/workflows/check.yml
+    with:
+      ref: ${{ inputs.tag }}
 
   release:
     needs: check
@@ -22,11 +31,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0 # the changes since the last tag
           persist-credentials: false
       - name: The tag must be on main
-        if: github.ref_type == 'tag'
-        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+        if: inputs.tag || github.ref_type == 'tag'
+        run: git merge-base --is-ancestor HEAD origin/main
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -38,4 +48,4 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # else it takes the first tag of the commit, which can be the release candidate's
-          GORELEASER_CURRENT_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          GORELEASER_CURRENT_TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}

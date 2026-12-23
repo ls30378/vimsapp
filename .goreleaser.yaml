@@ -46,4 +46,5 @@ changelog:
     exclude: ['^(test|chore|ci|style)(\(.+\))?!?:', '^Merge ']
 
 release:
+  replace_existing_artifacts: true # so a publish that failed halfway can be run again
   prerelease: auto # v1.0.0-rc.1 is one

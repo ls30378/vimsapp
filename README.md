@@ -29,11 +29,13 @@ You need a terminal with true colour. vimsapp is developed and used on Linux; th
 
 Download the file for your system from the [releases](https://github.com/ls30378/vimsapp/releases), unpack it and put `vimsapp` in a folder that is in your `PATH`. On Linux, with the version you downloaded in the first line:
 
+<!-- x-release-please-start-version -->
 ```sh
 tar xzf vimsapp_0.1.0_linux_amd64.tar.gz vimsapp
 mkdir -p ~/.local/bin && mv vimsapp ~/.local/bin/
 ~/.local/bin/vimsapp -version
 ```
+<!-- x-release-please-end -->
 
 `checksums.txt` beside it has the SHA-256 of each file. macOS blocks downloaded programs that aren't signed: `xattr -d com.apple.quarantine vimsapp` allows this one.
 
@@ -176,7 +178,7 @@ Downloading or previewing media, replies/quotes, reactions, edits/deletes.
 
 `make check` runs what GitHub runs: formatting, `go vet` and the tests with the race detector, which needs a C compiler. `make hooks` installs git hooks that do the same before a push (they need [lefthook](https://lefthook.dev)) and check commit messages, which look like `feat(ui): add a scrollbar`: type, scope, at most 72 characters.
 
-To release, tag a commit on `main` whose check passed, and push the tag: `git tag v0.2.0 && git push origin v0.2.0`. GitHub then runs the check again, builds the downloads and publishes them with the list of changes. `make snapshot` tries the build here, without publishing; it needs [goreleaser](https://goreleaser.com).
+To release, merge the pull request that [release-please](https://github.com/googleapis/release-please) keeps open. It has the next version and the list of changes, from the commit messages since the last release: a `feat` or a breaking change raises the middle number, a `fix` or `perf` the last one, and other types release nothing. GitHub may ask you to approve its check first. After the merge, GitHub tags the version, runs the check again and publishes the downloads. For a release candidate, push a tag such as `v1.0.0-rc.1` yourself. `make snapshot` tries the build here, without publishing; it needs [goreleaser](https://goreleaser.com).
 
 When you report a problem, leave out phone numbers, names and message text. `make debug` writes `debug.log` to the data folder. It leaves out what is typed and received, but lists the unusual characters seen on screen, such as emoji and Chinese or Japanese text. Read any log, and look for phone numbers, before you attach it.
 

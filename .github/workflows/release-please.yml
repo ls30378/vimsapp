@@ -1,0 +1,36 @@
+name: release-please
+
+# Keeps a pull request open with the next version and its changes, worked out from the commit
+# messages. Merging it tags that version, and release.yml then publishes the downloads.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release-please # one at a time, and a release that has started is never cancelled
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the tag, the release and the branch of the pull request
+      pull-requests: write
+      issues: write # the labels it keeps track with
+    outputs:
+      created: ${{ steps.rp.outputs.release_created }}
+      tag: ${{ steps.rp.outputs.tag_name }}
+    steps:
+      - id: rp
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+
+  publish:
+    needs: release-please
+    if: needs.release-please.outputs.created == 'true'
+    permissions:
+      contents: write # add the downloads to the release
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag }}
