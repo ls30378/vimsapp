@@ -57,8 +57,9 @@ func main() {
 		tellStarter(err)
 		fmt.Fprintln(os.Stderr, "vimsapp:", err)
 	}
-	if next.wanted && !next.start() || err != nil {
-		os.Exit(1)
+	started := !next.wanted || next.start()
+	if err != nil || !started {
+		os.Exit(exitCode(err))
 	}
 }
 
@@ -78,6 +79,7 @@ func run(next *handover) error {
 	inBack := flag.Bool("background", false, "receive messages and show notifications without a screen")
 	status := flag.Bool("status", false, "print whether vimsapp is running and exit")
 	stop := flag.Bool("stop", false, "stop the vimsapp that runs in the background and exit")
+	atLogin := flag.String("autostart", "", "\"on\" starts vimsapp in the background when you log in, \"off\" stops that (needs systemd)")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("vimsapp", buildVersion())
@@ -91,6 +93,9 @@ func run(next *handover) error {
 	}
 	if *stop {
 		return stopBackground(os.Stdout, *dataDir)
+	}
+	if *atLogin != "" {
+		return autostart(os.Stdout, *atLogin, *dataDir)
 	}
 	if *inBack && !canStop {
 		return errors.New("-background doesn't work on this system")
@@ -139,6 +144,9 @@ func run(next *handover) error {
 		if unlock, warning, err = lockForBackground(*dataDir); err == nil && warning != "" {
 			unlock()
 			return errors.New("the data folder can't be locked, so a vimsapp in the background could not make way for one with a screen")
+		}
+		if _, ok := errors.AsType[*lockedError](err); ok {
+			err = finalError{err}
 		}
 	} else {
 		unlock, warning, stopped, err = takeOver(*dataDir, stopWait)

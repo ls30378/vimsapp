@@ -63,7 +63,7 @@ func (h *handover) tryStart() (ok bool) {
 
 // startBackground starts this program again without a screen and waits until it runs, though not
 // until it is connected.
-func startBackground(dataDir string) error {
+func startBackground(dataDir string) (err error) {
 	if !canStop {
 		return errors.New("that doesn't work on this system")
 	}
@@ -74,6 +74,17 @@ func startBackground(dataDir string) error {
 	if dataDir, err = filepath.Abs(dataDir); err != nil {
 		return err
 	}
+	started, serviceErr := startService(exe, dataDir)
+	if started {
+		return nil
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, serviceErr)
+		} else if serviceErr != nil {
+			fmt.Fprintln(os.Stderr, "vimsapp: running without", serviceErr)
+		}
+	}()
 	r, w, err := os.Pipe()
 	if err != nil {
 		return err

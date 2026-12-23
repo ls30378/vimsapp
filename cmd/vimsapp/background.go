@@ -149,7 +149,7 @@ func newReceiver(wa *whatsapp.Client, st *store.Store, notifications bool, log w
 // runBackground receives messages until it is asked to end, or WhatsApp ends it for good.
 func runBackground(cli *whatsmeow.Client, wa *whatsapp.Client, st *store.Store, notifications bool, asked <-chan os.Signal, log waLog.Logger) error {
 	if cli.Store.ID == nil {
-		return errors.New("not linked to a phone yet: start vimsapp without -background and link it first")
+		return finalError{errors.New("not linked to a phone yet: start vimsapp without -background and link it first")}
 	}
 	r := newReceiver(wa, st, notifications, log)
 	wa.SetSender(r.Send)
@@ -182,6 +182,7 @@ func runBackground(cli *whatsmeow.Client, wa *whatsapp.Client, st *store.Store, 
 	}()
 	log.Infof("started")
 	tellStarter(nil)
+	tellSystemd()
 
 	var why error
 	select {
@@ -189,11 +190,11 @@ func runBackground(cli *whatsmeow.Client, wa *whatsapp.Client, st *store.Store, 
 	case err := <-failed:
 		why = fmt.Errorf("connecting: %w", err)
 	case s := <-over:
-		why = fmt.Errorf("WhatsApp ended the connection (%s): open vimsapp to see to it", s)
+		why = finalError{fmt.Errorf("WhatsApp ended the connection (%s): open vimsapp to see to it", s)}
 	}
 	code := 0
 	if why != nil {
-		code = 1
+		code = exitCode(why)
 		log.Errorf("%v", why)
 	}
 	// whatever hangs below, the next vimsapp may be waiting
