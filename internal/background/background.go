@@ -62,6 +62,16 @@ func (r *Receiver) Run(ctx context.Context) {
 	}
 }
 
+// Say shows a notification of vimsapp's own, if the user wants notifications.
+func (r *Receiver) Say(title, body string) {
+	if !r.notify {
+		return
+	}
+	if err := r.show(title, body); err != nil {
+		r.log.Warnf("notifications: %s", text.CleanLine(err.Error()))
+	}
+}
+
 func (r *Receiver) alert(m store.Msg) {
 	number, server, _ := strings.Cut(m.Chat, "@")
 	name := r.name(m.Chat)

@@ -37,6 +37,11 @@ func TestStoreLoadsChatsInOrder(t *testing.T) {
 	if err := st.AddUnread("b@g.us"); err != nil {
 		t.Fatal(err)
 	}
+	for jid, want := range map[string]string{"b@g.us": "Group", "a@s.whatsapp.net": "", "nobody": ""} {
+		if name, err := st.ChatName(jid); err != nil || name != want {
+			t.Fatalf("name of %s: %q, %v", jid, name, err)
+		}
+	}
 
 	chats, err := st.LoadChats(3)
 	if err != nil {

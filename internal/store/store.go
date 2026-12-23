@@ -158,6 +158,16 @@ func (s *Store) SetChat(jid, name string, group bool) error {
 	return err
 }
 
+// ChatName returns the name a chat was last stored with ("" if there is none).
+func (s *Store) ChatName(jid string) (string, error) {
+	var name string
+	err := s.db.QueryRow(`SELECT name FROM chats WHERE jid = ?`, jid).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return text.CleanLine(name), err
+}
+
 func (s *Store) SetUnread(jid string, n int) error {
 	_, err := s.db.Exec(`INSERT INTO chats (jid, unread) VALUES (?,?) ON CONFLICT(jid) DO UPDATE SET unread = excluded.unread`, jid, n)
 	return err
