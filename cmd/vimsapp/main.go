@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -50,13 +51,20 @@ func main() {
 		}
 		return
 	}
-	if err := run(); err != nil {
+	var next handover
+	err := run(&next)
+	if err != nil {
+		tellStarter(err)
 		fmt.Fprintln(os.Stderr, "vimsapp:", err)
+	}
+	if next.wanted && !next.start() || err != nil {
 		os.Exit(1)
 	}
 }
 
-func run() error {
+// run is vimsapp until it ends. It says in next whether to go on in the background: that can only
+// start when everything here is closed.
+func run(next *handover) error {
 	dataHome := filepath.Join(os.Getenv("HOME"), ".local", "share")
 	if x := os.Getenv("XDG_DATA_HOME"); x != "" {
 		dataHome = x
@@ -123,6 +131,7 @@ func run() error {
 	}
 	var unlock func()
 	var warning string
+	var stopped bool // a vimsapp in the background, to make way for this one
 	asked := make(chan os.Signal, 1)
 	if *inBack {
 		signal.Ignore(syscall.SIGHUP) // it goes on when its terminal closes
@@ -132,11 +141,17 @@ func run() error {
 			return errors.New("the data folder can't be locked, so a vimsapp in the background could not make way for one with a screen")
 		}
 	} else {
-		unlock, warning, err = takeOver(*dataDir, stopWait)
+		unlock, warning, stopped, err = takeOver(*dataDir, stopWait)
 	}
 	if err != nil {
 		return err
 	}
+	var limit *time.Timer
+	defer func() {
+		if limit != nil {
+			limit.Stop()
+		}
+	}()
 	defer unlock()
 	logger, err := whatsapp.NewFileLogger(filepath.Join(*dataDir, "vimsapp.log"))
 	if err != nil {
@@ -145,6 +160,9 @@ func run() error {
 	if warning != "" {
 		logger.Warnf("%s", warning)
 	}
+	next.dataDir, next.notify, next.log = *dataDir, cfg.Notify, logger.Sub("background")
+	comeBack := stopped && cfg.Background // the one in the background, if this one fails
+	next.wanted = comeBack
 	ctx := context.Background()
 	container, err := openSession(ctx, *dataDir, logger.Sub("db"))
 	if err != nil {
@@ -183,18 +201,35 @@ func run() error {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "vimsapp: plugins are off: %v\n", err)
 	}
-	p = tea.NewProgram(model, tea.WithAltScreen(), tea.WithReportFocus())
-	wa.SetSender(p.Send)
+	var events router
+	p = tea.NewProgram(model, tea.WithAltScreen(), tea.WithReportFocus(), tea.WithFilter(func(_ tea.Model, msg tea.Msg) tea.Msg {
+		events.arrived(msg)
+		return msg
+	}))
+	wa.SetSender(func(msg tea.Msg) { events.send(msg, p.Send) })
 	if warning != "" {
 		go p.Send(whatsapp.StatusMsg(warning)) // waits until the program runs
 	}
 	hangup := make(chan os.Signal, 1)
 	signal.Notify(hangup, syscall.SIGHUP)
-	go func() { // the terminal was closed: end as usual, so that plugins and their programs end too
+	var began, closed, handing atomic.Bool // the screen, its window, over to the background
+	go func() {                            // the window was closed: end as usual, so that plugins and their programs end too
 		<-hangup
-		time.AfterFunc(10*time.Second, func() { os.Exit(1) })
+		closed.Store(true)
+		time.AfterFunc(endWait, func() {
+			if handing.Load() {
+				return // that has a limit of its own
+			}
+			if comeBack && !began.Load() {
+				unlock()
+				next.start()
+			}
+			os.Exit(1)
+		})
 		p.Quit()
 	}()
+	conn, hangUp := context.WithCancel(ctx)
+	defer hangUp()
 
 	if *offline {
 		// browse the cache only
@@ -203,7 +238,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		if err := cli.Connect(); err != nil {
+		if err := cli.ConnectContext(conn); err != nil {
 			return err
 		}
 		go func() {
@@ -230,23 +265,66 @@ func run() error {
 				}
 			}
 		}()
-	} else if err := cli.Connect(); err != nil {
+	} else if err := cli.ConnectContext(conn); err != nil {
 		return err
 	}
-	defer func() {
-		cli.Disconnect()
-		wa.Close()
-	}()
-
+	began.Store(true)
 	_, err = p.Run()
+	byUser, stopAll := ui.Quit(model)
+	switch {
+	case byUser || closed.Load() || windowClosed(err):
+		next.wanted = cfg.Background && !stopAll && cli.Store.ID != nil && (!*offline || stopped)
+	case err == nil || errors.Is(err, tea.ErrInterrupted): // a signal asked it to end
+		next.wanted = false
+	}
+	next.notify, next.windowGone = cfg.Notify, closed.Load() || windowClosed(err)
+	if !next.wanted {
+		disconnect(cli, wa, hangUp)
+		return err
+	}
+	handing.Store(true)
+	r := newReceiver(wa, st, cfg.Notify, next.log)
+	events.divert(r)
+	if byUser || next.windowGone { // after a crash the interface may be in any state
+		finishSending(model, r, finishWait, next.log)
+	}
+	limit = time.AfterFunc(2*endWait, func() { // whatever hangs, it must not keep the data to itself
+		next.log.Errorf("ending takes too long")
+		unlock()
+		next.start()
+		os.Exit(1)
+	})
+	disconnect(cli, wa, hangUp)
+	rest, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	r.Flush(rest)
 	return err
 }
 
+// windowClosed tells whether the screen ended because its terminal is gone: reading from it failed.
+func windowClosed(err error) bool {
+	return errors.Is(err, tea.ErrProgramKilled) && !errors.Is(err, tea.ErrProgramPanic) && !errors.Is(err, tea.ErrInterrupted)
+}
+
+// disconnect ends the connection and waits for what is being received. hangUp cancels the context
+// that the client connected with.
+func disconnect(cli *whatsmeow.Client, wa *whatsapp.Client, hangUp func()) {
+	slow := time.AfterFunc(2*time.Second, hangUp) // Disconnect waits for an attempt to connect
+	cli.Disconnect()
+	slow.Stop()
+	hangUp()
+	wa.Close()
+}
+
+// endWait is how long vimsapp may take to end after its window was closed.
+const endWait = 10 * time.Second
+
 // openSession opens the store of the linked device. Transactions lock it from their start: they wait
-// for each other then, while two that both read first and write later would fail.
+// for each other then, while two that both read first and write later would fail. They may wait long,
+// on a busy computer: a message that can't be decrypted now only comes again after reconnecting.
 func openSession(ctx context.Context, dataDir string, log waLog.Logger) (*sqlstore.Container, error) {
 	return sqlstore.New(ctx, "sqlite",
-		"file:"+filepath.Join(dataDir, "session.db")+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate", log)
+		"file:"+filepath.Join(dataDir, "session.db")+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(30000)&_txlock=immediate", log)
 }
 
 // oldName is what vimsapp used to be called; its folders are moved over on first start.

@@ -123,3 +123,10 @@ func sendError(result tea.Msg) error {
 	}
 	return nil
 }
+
+// Quit tells how the interface ended: whether the user quit, and whether that was to stop vimsapp
+// completely. Call it after Run has returned, with the model from New.
+func Quit(ended tea.Model) (byUser, stopAll bool) {
+	m := ended.(*model)
+	return m.quitting, m.stopAll
+}

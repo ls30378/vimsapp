@@ -62,6 +62,18 @@ func (r *Receiver) Run(ctx context.Context) {
 	}
 }
 
+// Flush shows what is still waiting, until ctx ends. Run must have ended.
+func (r *Receiver) Flush(ctx context.Context) {
+	for ctx.Err() == nil {
+		select {
+		case m := <-r.queue:
+			r.alert(m)
+		default:
+			return
+		}
+	}
+}
+
 // Say shows a notification of vimsapp's own, if the user wants notifications.
 func (r *Receiver) Say(title, body string) {
 	if !r.notify {

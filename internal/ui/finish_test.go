@@ -3,8 +3,10 @@ package ui
 import (
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -209,3 +211,48 @@ type withStart struct {
 }
 
 func (w withStart) Init() tea.Cmd { return w.cmd }
+
+func TestQuittingCompletely(t *testing.T) {
+	for cmd, all := range map[string]bool{"q": false, "quit": false, "q!": false, "qa": true, "quit all": true, "qa!": true, "quit all!": true} {
+		m := testModel(t)
+		if !m.known(cmd) || m.exec(cmd) == nil {
+			t.Errorf(":%s doesn't quit", cmd)
+		}
+		if byUser, stopAll := Quit(m); !byUser || stopAll != all {
+			t.Errorf(":%s: by user %v, stop all %v", cmd, byUser, stopAll)
+		}
+	}
+	m := testModel(t)
+	m.wa = &phone{}
+	m.sendText(ana, "hi")
+	if m.exec("quit all") != nil || m.stopAll {
+		t.Error(":quit all has to wait for what is being sent, and be forgotten if it does")
+	}
+}
+
+func TestTheBackgroundSetting(t *testing.T) {
+	m := testModel(t)
+	rows := func() (s string) {
+		for _, c := range m.commands() {
+			s += ":" + c.cmd + "\n"
+		}
+		return s
+	}
+	if s := rows(); !strings.Contains(s, ":set background\n") || strings.Contains(s, "quit all") {
+		t.Fatalf("off: %s", s)
+	}
+	press(m, ":")
+	typeText(m, "set background")
+	press(m, "enter")
+	saved, err := os.ReadFile(m.cfg.Path)
+	if err != nil || !strings.Contains(string(saved), `"background": true`) || !strings.Contains(m.status, ":quit all") {
+		t.Fatalf("saved %s, %v, status %q", saved, err, m.status)
+	}
+	if s := rows(); !strings.Contains(s, ":set nobackground\n") || !strings.Contains(s, ":quit all\n") {
+		t.Fatalf("on: %s", s)
+	}
+	m.exec("set nobackground")
+	if m.cfg.Background {
+		t.Fatal("still on")
+	}
+}

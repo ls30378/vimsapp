@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -29,28 +30,28 @@ const (
 var pause = time.Sleep
 
 // takeOver locks the data folder for a vimsapp with a screen. One in the background is asked to
-// end and gets wait to do it; any other is left alone.
-func takeOver(dir string, wait time.Duration) (release func(), warning string, err error) {
+// end and gets wait to do it; any other is left alone. stopped tells whether there was one.
+func takeOver(dir string, wait time.Duration) (release func(), warning string, stopped bool, err error) {
 	var before, asked owner
 	start := time.Now()
 	for ; ; pause(lockPoll) {
 		release, warning, err = lockData(dir, onScreen)
 		var locked *lockedError
 		if !errors.As(err, &locked) {
-			return release, warning, err
+			return release, warning, asked.pid != 0, err
 		}
 		now := locked.owner
 		waited := time.Since(start)
 		switch {
 		case now.role == onScreen, now.pid == 0 && asked.pid == 0 && waited > unknownWait:
-			return nil, "", err
+			return nil, "", false, err
 		case waited > wait:
-			return nil, "", fmt.Errorf("the vimsapp in the background%s doesn't end; stop that process and try again", asked)
+			return nil, "", false, fmt.Errorf("the vimsapp in the background%s doesn't end; stop that process and try again", cmp.Or(now, asked))
 		// For an instant after a crash, the file can name the program that crashed and not the one
 		// that has the lock now. Only who is there twice in a row is asked to end.
 		case now.role == inBackground && now == before && now != asked:
 			if err := askToStop(now.pid); err != nil {
-				return nil, "", fmt.Errorf("stopping the vimsapp in the background%s: %w", now, err)
+				return nil, "", false, fmt.Errorf("stopping the vimsapp in the background%s: %w", now, err)
 			}
 			asked = now
 		}
@@ -119,7 +120,7 @@ func stopBackground(w io.Writer, dir string) error {
 	if who.role == onScreen {
 		return fmt.Errorf("vimsapp is open in a terminal%s; quit it there with :q", who)
 	}
-	release, _, err := takeOver(dir, stopWait)
+	release, _, _, err := takeOver(dir, stopWait)
 	if err != nil {
 		return err
 	}
@@ -131,12 +132,9 @@ func stopBackground(w io.Writer, dir string) error {
 // maxReconnects caps the wait between two tries to connect, which grows by 2 seconds each time.
 const maxReconnects = 30
 
-// runBackground receives messages until it is asked to end, or WhatsApp ends it for good.
-func runBackground(cli *whatsmeow.Client, wa *whatsapp.Client, st *store.Store, notifications bool, asked <-chan os.Signal, log waLog.Logger) error {
-	if cli.Store.ID == nil {
-		return errors.New("not linked to a phone yet: start vimsapp without -background and link it first")
-	}
-	r := background.New(notifications, func(chat string) string {
+// newReceiver makes what notifies when there is no screen.
+func newReceiver(wa *whatsapp.Client, st *store.Store, notifications bool, log waLog.Logger) *background.Receiver {
+	return background.New(notifications, func(chat string) string {
 		name, err := st.ChatName(chat) // the client doesn't know groups before it has connected
 		if err != nil {
 			log.Warnf("chat name: %v", err)
@@ -146,6 +144,14 @@ func runBackground(cli *whatsmeow.Client, wa *whatsapp.Client, st *store.Store, 
 		}
 		return name
 	}, log)
+}
+
+// runBackground receives messages until it is asked to end, or WhatsApp ends it for good.
+func runBackground(cli *whatsmeow.Client, wa *whatsapp.Client, st *store.Store, notifications bool, asked <-chan os.Signal, log waLog.Logger) error {
+	if cli.Store.ID == nil {
+		return errors.New("not linked to a phone yet: start vimsapp without -background and link it first")
+	}
+	r := newReceiver(wa, st, notifications, log)
 	wa.SetSender(r.Send)
 	showing, stopShowing := context.WithCancel(context.Background())
 	defer stopShowing()
@@ -175,6 +181,7 @@ func runBackground(cli *whatsmeow.Client, wa *whatsapp.Client, st *store.Store, 
 		}
 	}()
 	log.Infof("started")
+	tellStarter(nil)
 
 	var why error
 	select {
@@ -191,11 +198,7 @@ func runBackground(cli *whatsmeow.Client, wa *whatsapp.Client, st *store.Store, 
 	}
 	// whatever hangs below, the next vimsapp may be waiting
 	defer time.AfterFunc(stopMax, func() { os.Exit(code) }).Stop()
-	slow := time.AfterFunc(2*time.Second, hangUp) // Disconnect waits for an attempt to connect
-	cli.Disconnect()
-	slow.Stop()
-	hangUp()
-	wa.Close()
+	disconnect(cli, wa, hangUp)
 	stopShowing()
 	<-shown
 	if why != nil {

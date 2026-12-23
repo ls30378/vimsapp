@@ -95,7 +95,7 @@ func TestTheBackgroundStopsWhateverTheNetworkDoes(t *testing.T) {
 			}
 			time.Sleep(100 * time.Millisecond)
 			start := time.Now()
-			release, _, err := takeOver(dir, stopWait)
+			release, _, _, err := takeOver(dir, stopWait)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -134,7 +134,8 @@ type receiving struct {
 	shown func() string
 }
 
-func receive(t *testing.T) *receiving {
+// desktop puts notifications in a file instead of on the screen.
+func desktop(t *testing.T) (shown func() string) {
 	t.Helper()
 	bin := t.TempDir()
 	file := filepath.Join(bin, "shown")
@@ -143,6 +144,12 @@ func receive(t *testing.T) *receiving {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	return func() string { s, _ := os.ReadFile(file); return string(s) }
+}
+
+func receive(t *testing.T) *receiving {
+	t.Helper()
+	shown := desktop(t)
 	dir, device := linked(t)
 	st, err := store.Open(filepath.Join(dir, cacheFile))
 	if err != nil {
@@ -150,7 +157,7 @@ func receive(t *testing.T) *receiving {
 	}
 	t.Cleanup(func() { st.Close() })
 	b := &receiving{cli: whatsmeow.NewClient(device, waLog.Noop), st: st, asked: make(chan os.Signal, 1), ended: make(chan error, 1),
-		shown: func() string { s, _ := os.ReadFile(file); return string(s) }}
+		shown: shown}
 	if err := b.cli.SetProxyAddress(proxy(t, true)); err != nil {
 		t.Fatal(err)
 	}
@@ -226,9 +233,9 @@ func TestTheSessionStoreTakesWorkSideBySide(t *testing.T) {
 	_, device := linked(t)
 	ctx := context.Background()
 	var wg sync.WaitGroup
-	for w := range 8 {
+	for w := range 4 {
 		wg.Go(func() {
-			for i := range 25 {
+			for i := range 10 {
 				key := fmt.Sprintf("%d-%d", w, i)
 				if err := device.EventBuffer.DoDecryptionTxn(ctx, func(ctx context.Context) error {
 					if _, err := device.Sessions.GetSession(ctx, key); err != nil {

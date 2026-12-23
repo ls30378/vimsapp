@@ -52,13 +52,15 @@ var Order = []string{"whatsapp", "tokyonight", "gruvbox", "nord", "rosepine", "c
 
 // Config lives at ~/.config/vimsapp/config.json and is rewritten when the theme or panels change.
 type Config struct {
-	Theme    string                     `json:"theme"`
-	ShowList bool                       `json:"show_list"`
-	ShowInfo bool                       `json:"show_info"`
-	Bubbles  bool                       `json:"bubbles"` // messages as bubbles, mine on the right
-	Preview  bool                       `json:"preview"` // the last message under each chat's name
-	Notify   bool                       `json:"notify"`  // desktop notifications for new messages
-	Themes   map[string]json.RawMessage `json:"themes,omitempty"`
+	Theme    string `json:"theme"`
+	ShowList bool   `json:"show_list"`
+	ShowInfo bool   `json:"show_info"`
+	Bubbles  bool   `json:"bubbles"` // messages as bubbles, mine on the right
+	Preview  bool   `json:"preview"` // the last message under each chat's name
+	Notify   bool   `json:"notify"`  // desktop notifications for new messages
+	// after quitting, go on without a screen: receive messages and notify
+	Background bool                       `json:"background"`
+	Themes     map[string]json.RawMessage `json:"themes,omitempty"`
 
 	Path string `json:"-"` // where the config is read from and saved to
 }

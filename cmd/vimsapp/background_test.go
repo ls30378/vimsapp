@@ -14,9 +14,9 @@ import (
 func TestTheScreenTakesOverFromTheBackground(t *testing.T) {
 	dir, other := t.TempDir(), t.TempDir()
 	back, bystander := play(t, "background", dir), play(t, "background", other)
-	release, warning, err := takeOver(dir, stopWait)
-	if err != nil || warning != "" {
-		t.Fatalf("%v, warning %q", err, warning)
+	release, warning, stopped, err := takeOver(dir, stopWait)
+	if err != nil || warning != "" || !stopped {
+		t.Fatalf("%v, warning %q, stopped %v", err, warning, stopped)
 	}
 	defer release()
 	if err := back.Wait(); err != nil {
@@ -34,7 +34,7 @@ func TestNothingElseIsAskedToEnd(t *testing.T) {
 	dir := t.TempDir()
 	screen := play(t, "vimsapp", dir)
 	for name, err := range map[string]error{
-		"take over": func() error { _, _, err := takeOver(dir, stopWait); return err }(),
+		"take over": func() error { _, _, _, err := takeOver(dir, stopWait); return err }(),
 		"stop":      stopBackground(&strings.Builder{}, dir),
 	} {
 		if err == nil || !strings.Contains(err.Error(), "process "+strconv.Itoa(screen.Process.Pid)+")") {
@@ -50,7 +50,7 @@ func TestNothingElseIsAskedToEnd(t *testing.T) {
 func TestABackgroundThatDoesNotEndIsNamed(t *testing.T) {
 	dir := t.TempDir()
 	back := play(t, "deaf", dir)
-	_, _, err := takeOver(dir, 300*time.Millisecond)
+	_, _, _, err := takeOver(dir, 300*time.Millisecond)
 	if err == nil || !strings.Contains(err.Error(), "process "+strconv.Itoa(back.Process.Pid)+")") {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestTheProcessOfACrashedBackgroundIsNotAsked(t *testing.T) {
 	if want := "vimsapp is not running\nvimsapp is not running\n"; out.String() != want {
 		t.Errorf("got %q", out.String())
 	}
-	release, _, err := takeOver(dir, stopWait)
+	release, _, _, err := takeOver(dir, stopWait)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestAProcessNamedOnlyOnceIsNotAsked(t *testing.T) {
 	write(strconv.Itoa(bystander.Process.Pid) + "\nbackground\n")
 	defer func() { pause = time.Sleep }()
 	pause = func(time.Duration) { write(strconv.Itoa(os.Getpid()) + "\nscreen\n") }
-	if _, _, err := takeOver(dir, stopWait); err == nil || !strings.Contains(err.Error(), strconv.Itoa(os.Getpid())) {
+	if _, _, _, err := takeOver(dir, stopWait); err == nil || !strings.Contains(err.Error(), strconv.Itoa(os.Getpid())) {
 		t.Fatalf("it should be refused by the new owner: %v", err)
 	}
 	time.Sleep(100 * time.Millisecond)

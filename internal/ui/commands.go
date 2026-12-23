@@ -37,21 +37,30 @@ func (m *model) builtinCommands() []command {
 		}
 		return command{cmd: "set " + name, desc: desc + " · now off", also: "set no" + name}
 	}
-	return []command{
+	quit := "quit"
+	if m.cfg.Background {
+		quit = "quit, and go on in the background"
+	}
+	rows := []command{
 		{cmd: "b", desc: "open a chat by name, as in :b ana", arg: true, also: "buffer"},
 		{cmd: "history", desc: "load older messages from your phone", also: "older"},
 		{cmd: "read", desc: "clear all unread counts here", also: "unread", care: true},
 		flip("bubbles", "messages as chat bubbles", m.cfg.Bubbles),
 		flip("preview", "last message under each chat", m.cfg.Preview),
 		flip("notify", "desktop notifications", m.cfg.Notify),
+		flip("background", "go on receiving messages after :q", m.cfg.Background),
 		flip("list", "chat list", m.cfg.ShowList),
 		flip("info", "info panel", m.cfg.ShowInfo),
 		{cmd: "colo", desc: "change the colour theme", arg: true, also: "colorscheme"},
 		{cmd: "help", desc: "all keys"},
-		{cmd: "q", desc: "quit", also: "exit", care: true},
+		{cmd: "q", desc: quit, also: "exit", care: true},
 		{cmd: "q!", desc: "quit even while something is being sent", also: "exit", care: true},
 		{cmd: "plugin", desc: "plugins: list, install, turn on and off, logs", also: "extension addon"},
 	}
+	if m.cfg.Background {
+		rows = append(rows, command{cmd: "quit all", desc: "stop vimsapp completely", also: "exit qa", care: true})
+	}
+	return rows
 }
 
 // menu is the rows that fit what is typed: commands, or chats after ":b", themes after ":colo".
@@ -113,9 +122,9 @@ func (m *model) known(typed string) bool {
 		_, ok := m.themes[strings.TrimSpace(rest)]
 		return ok || rest == ""
 	case "set":
-		return slices.ContainsFunc([]string{"list", "info", "bubbles", "preview", "notify"}, func(s string) bool { return rest == s || rest == "no"+s })
+		return slices.ContainsFunc([]string{"list", "info", "bubbles", "preview", "notify", "background"}, func(s string) bool { return rest == s || rest == "no"+s })
 	}
-	return slices.Contains([]string{"q", "q!", "qa", "qa!", "wq", "read", "history", "older", "help", "h"}, typed)
+	return slices.Contains([]string{"q", "q!", "qa", "qa!", "wq", "quit", "quit!", "quit all", "quit all!", "read", "history", "older", "help", "h"}, typed)
 }
 
 // chosen is what Enter runs: the highlighted row, or what is typed. If that is no command but

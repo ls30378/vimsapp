@@ -115,6 +115,7 @@ type model struct {
 
 	notify     func(title, body string) error
 	quitting   bool // vimsapp is about to end
+	stopAll    bool // and doesn't go on in the background
 	blurred    bool // the terminal said it lost focus; stays false if it never reports focus
 	notifyWarn bool // a failed notification was already reported
 }
