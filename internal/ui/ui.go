@@ -101,6 +101,7 @@ type model struct {
 	unsentFiles map[string][]attach.File // and to the unsent drafts of other chats
 	outbox      []outFile                // being sent, one at a time: the first is on its way
 	texts       int                      // how many texts are being sent
+	sending     []*delivery              // the same texts and files, until their outcome is dealt with
 	maybeSent   map[string]bool          // chats whose unsent draft may have arrived: WhatsApp never answered
 
 	newFrom   string          // ID of the open chat's first unread message when it was opened
@@ -451,6 +452,8 @@ func (m *model) chatShown() bool {
 func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	debugMsg(m, msg)
 	switch msg := msg.(type) {
+	case *delivery:
+		return m, m.sent(msg)
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 	case tickMsg:
