@@ -65,10 +65,14 @@ func run() error {
 	pairPhone := flag.String("pair-phone", "", "link with an 8-character code instead of a QR: your number with country code, digits only")
 	offline := flag.Bool("offline", false, "browse the message cache without connecting to WhatsApp")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	unread := flag.Bool("unread", false, "print the number of unread messages and exit, for status bars")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("vimsapp", buildVersion())
 		return nil
+	}
+	if *unread { // before anything that writes or locks: a status bar runs this every few seconds
+		return printUnread(os.Stdout, *dataDir)
 	}
 
 	// vimsapp was called wa-tui: carry its session, cache and settings over once, so
@@ -125,7 +129,7 @@ func run() error {
 	wastore.SetOSInfo("vimsapp", [3]uint32{0, 1, 0}) // the name shown under Linked devices on the phone
 	cli := whatsmeow.NewClient(device, logger.Sub("client"))
 
-	st, err := store.Open(filepath.Join(*dataDir, "messages.db"))
+	st, err := store.Open(filepath.Join(*dataDir, cacheFile))
 	if err != nil {
 		return fmt.Errorf("message store: %w", err)
 	}

@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"strings"
 	"time"
 
@@ -173,6 +175,23 @@ func (s *Store) Unread(jid string) (int, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
+	return n, err
+}
+
+// TotalUnread adds up the unread counts of the chats in the cache at path, which another vimsapp
+// may be using: it only reads. Without a cache there is nothing unread.
+func TotalUnread(path string) (int, error) {
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	var n int
+	// a chat without messages isn't in the chat list, so its count can't be seen or cleared there
+	err = db.QueryRow(`SELECT COALESCE(SUM(unread), 0) FROM chats WHERE EXISTS (SELECT 1 FROM messages WHERE chat = chats.jid)`).Scan(&n)
 	return n, err
 }
 

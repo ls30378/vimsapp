@@ -1,8 +1,10 @@
 package store
 
 import (
+	"bytes"
 	"database/sql"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -116,4 +118,70 @@ func TestStatusOnlyMovesUp(t *testing.T) {
 	if err != nil || len(chats) != 1 || chats[0].Msgs[0].Status != Read || chats[0].Msgs[1].Status != Unknown {
 		t.Fatalf("%+v, %v", chats, err)
 	}
+}
+
+func TestTotalUnread(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "m.db")
+	want := func(when string, want int) {
+		t.Helper()
+		if n, err := TotalUnread(path); err != nil || n != want {
+			t.Fatalf("%s: %d, %v, want %d", when, n, err, want)
+		}
+	}
+	want("no cache", 0)
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want("no chats", 0)
+	for jid, n := range map[string]int{"a@s.whatsapp.net": 2, "b@g.us": 3, "read@g.us": 0, "empty@g.us": 7} {
+		if err := st.SetUnread(jid, n); err != nil {
+			t.Fatal(err)
+		}
+		if jid == "empty@g.us" { // not in the chat list
+			continue
+		}
+		if _, err := st.SaveMsgs([]Msg{{Chat: jid, ID: "1", TS: time.Unix(1, 0), Text: "x"}, {Chat: jid, ID: "2", TS: time.Unix(2, 0), Text: "y"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want("while it is open", 5)
+
+	// what a crash leaves behind: a program that could write would tidy up the -wal file
+	crashed := filepath.Join(t.TempDir(), "m.db")
+	before := map[string][]byte{}
+	for _, end := range []string{"", "-wal"} {
+		b, err := os.ReadFile(path + end)
+		if err != nil || len(b) == 0 {
+			t.Fatalf("%s%s: %d bytes, %v", path, end, len(b), err)
+		}
+		if err := os.WriteFile(crashed+end, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		before[end] = b
+	}
+	if n, err := TotalUnread(crashed); err != nil || n != 5 {
+		t.Fatalf("after a crash: %d, %v", n, err)
+	}
+	for end, b := range before {
+		if now, err := os.ReadFile(crashed + end); err != nil || !bytes.Equal(now, b) {
+			t.Errorf("m.db%s was changed (%v)", end, err)
+		}
+	}
+
+	tx, err := st.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(`UPDATE chats SET unread = 9`); err != nil {
+		t.Fatal(err)
+	}
+	want("while something is being written", 5)
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want("after it was closed", 5) // SQLite has removed the -wal and -shm files
 }

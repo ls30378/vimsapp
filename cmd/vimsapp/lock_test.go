@@ -31,6 +31,8 @@ func TestMain(m *testing.M) {
 		os.Stdout.WriteString("locked\n")
 		_, _ = io.Copy(io.Discard, os.Stdin) // until it is killed, or the test ends
 		runtime.KeepAlive(release)           // or the garbage collector closes the lock file
+	case "main":
+		main()
 	case "child":
 		_, _ = io.Copy(io.Discard, os.Stdin) // until the test ends
 	default:
