@@ -104,7 +104,7 @@ func (w *Client) handle(evt any) {
 		}
 		// if saving failed we can't tell whether it is new: better a repeat than a missed message
 		isNew := added > 0 || err != nil
-		w.send(NewMsg{M: m, Alert: isNew && !m.FromMe && time.Since(m.TS) < alertFor && !w.muted(ctx, e.Info.Chat)})
+		w.send(NewMsg{M: m, Alert: isNew && justCame(m, time.Now()) && !w.muted(ctx, e.Info.Chat)})
 	case *events.Receipt:
 		w.receipt(ctx, e)
 	case *events.HistorySync:
@@ -127,6 +127,11 @@ func (w *Client) handle(evt any) {
 // alertFor is how old a message may be and still notify. After being offline, WhatsApp
 // delivers everything missed at once; those only show as unread.
 const alertFor = 2 * time.Minute
+
+// justCame reports whether a message is from someone else and recent enough to notify.
+func justCame(m store.Msg, now time.Time) bool {
+	return !m.FromMe && now.Sub(m.TS) < alertFor
+}
 
 // muted reports whether a chat was muted or archived on the phone. The setting may be stored
 // under the chat's phone-number JID or its hidden-user (LID) JID, so both are checked.

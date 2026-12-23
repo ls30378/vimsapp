@@ -23,3 +23,12 @@ func TestLongMessagesAreCutBeforeEscaping(t *testing.T) {
 		t.Fatalf("body %q", a[len(a)-1])
 	}
 }
+
+func TestMessageNamesTheSenderInGroups(t *testing.T) {
+	if title, body := Message("Ana", false, "Ana K", "hi"); title != "Ana" || body != "hi" {
+		t.Errorf("direct: %q, %q", title, body)
+	}
+	if title, body := Message("Family", true, "Mom", "dinner"); title != "Family" || body != "Mom: dinner" {
+		t.Errorf("group: %q, %q", title, body)
+	}
+}

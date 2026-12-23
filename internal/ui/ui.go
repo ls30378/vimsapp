@@ -571,11 +571,7 @@ func (m *model) alert(msg store.Msg) tea.Cmd {
 	if !m.cfg.Notify || c == nil || (!m.blurred && c.JID == m.openJID && m.chatShown()) {
 		return nil
 	}
-	title, body := c.Name, msg.Text
-	if c.Group {
-		body = msg.SenderName + ": " + body
-	}
-	return m.show(title, body)
+	return m.show(notify.Message(c.Name, c.Group, msg.SenderName, msg.Text))
 }
 
 // show shows a desktop notification.
