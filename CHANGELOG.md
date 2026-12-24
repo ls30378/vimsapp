@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/ls30378/vimsapp/compare/v0.3.1...v0.4.0) (2026-12-24)
+
+
+### New
+
+* **ui:** blink when a new message arrives ([06f6030](https://github.com/ls30378/vimsapp/commit/06f60302ddd13b195026c9f32b23f4716e382555))
+* **ui:** blink when a new message arrives ([a955708](https://github.com/ls30378/vimsapp/commit/a9557084f9b8a55ed1446143b5992fbae50c4644))
+
 ## [0.3.1](https://github.com/ls30378/vimsapp/compare/v0.3.0...v0.3.1) (2026-12-24)
 
 
