@@ -236,6 +236,19 @@ func TestUnreadSurvivesReloadOnlyUntilRead(t *testing.T) {
 	}
 }
 
+func TestReadingOnThePhoneLowersTheCountInTheList(t *testing.T) {
+	m := testModel(t)
+	fam := m.chat("fam@g.us")
+	for _, c := range []struct{ shown, left, want int }{{3, 0, 0}, {3, 1, 1}, {0, 2, 0}} { // the last: read here meanwhile
+		fam.Unread = c.shown
+		m.Update(whatsapp.ReadElsewhereMsg{Chat: "fam@g.us", Unread: c.left})
+		if fam.Unread != c.want {
+			t.Fatalf("%d shown, %d left: %d", c.shown, c.left, fam.Unread)
+		}
+	}
+	m.Update(whatsapp.ReadElsewhereMsg{Chat: "nobody", Unread: 0})
+}
+
 func TestFailedSendAfterSwitchingChatsStaysWithItsChat(t *testing.T) {
 	m := testModel(t)
 	press(m, "j", "l") // now in Family

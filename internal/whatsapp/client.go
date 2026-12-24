@@ -129,6 +129,8 @@ func (w *Client) handle(evt any) {
 		w.send(NewMsg{M: m, Alert: isNew && justCame(m, time.Now()) && !w.muted(ctx, e.Info.Chat)})
 	case *events.Receipt:
 		w.receipt(ctx, e)
+	case *events.MarkChatAsRead:
+		w.markedRead(ctx, e)
 	case *events.HistorySync:
 		w.importHistory(ctx, e)
 	case *events.ChatPresence:

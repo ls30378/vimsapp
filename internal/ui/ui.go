@@ -548,6 +548,10 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
+	case whatsapp.ReadElsewhereMsg:
+		if c := m.chat(msg.Chat); c != nil {
+			c.Unread = min(c.Unread, msg.Unread) // the event handler already stored it
+		}
 	case whatsapp.TypingMsg:
 		if msg.On {
 			m.typing[msg.Chat] = time.Now().Add(typingFor)

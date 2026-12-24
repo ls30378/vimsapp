@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -176,6 +177,46 @@ func (s *Store) SetUnread(jid string, n int) error {
 func (s *Store) AddUnread(jid string) error {
 	_, err := s.db.Exec(`INSERT INTO chats (jid, unread) VALUES (?,1) ON CONFLICT(jid) DO UPDATE SET unread = chats.unread + 1`, jid)
 	return err
+}
+
+// ReadTo lowers a chat's unread count after the newest of these messages was read on another
+// device: what came later stays unread. It returns the count, and false if it knows none of the
+// messages, or not the chat.
+func (s *Store) ReadTo(chat string, ids []string) (unread int, ok bool, err error) {
+	var ts, row int64
+	for _, id := range ids {
+		var t, r int64
+		err := s.db.QueryRow(`SELECT ts, rowid FROM messages WHERE chat = ? AND id = ?`, chat, id).Scan(&t, &r)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return 0, false, err
+		}
+		if !ok || t > ts || t == ts && r > row {
+			ts, row, ok = t, r, true
+		}
+	}
+	if !ok {
+		return 0, false, nil
+	}
+	return s.lowerUnread(chat, ts, row)
+}
+
+// ReadUntil is ReadTo for everything up to a time.
+func (s *Store) ReadUntil(chat string, t time.Time) (unread int, ok bool, err error) {
+	return s.lowerUnread(chat, t.Unix(), math.MaxInt64)
+}
+
+// lowerUnread is one statement, so that a message stored meanwhile can't be lost from the count.
+func (s *Store) lowerUnread(chat string, ts, row int64) (unread int, ok bool, err error) {
+	err = s.db.QueryRow(`UPDATE chats SET unread = MIN(unread,
+		(SELECT COUNT(*) FROM messages WHERE chat = chats.jid AND from_me = 0 AND (ts, rowid) > (?, ?)))
+		WHERE jid = ? RETURNING unread`, ts, row, chat).Scan(&unread)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return unread, err == nil, err
 }
 
 // Unread returns a chat's stored unread count (0 for a chat it doesn't know).

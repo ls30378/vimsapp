@@ -190,3 +190,46 @@ func TestTotalUnread(t *testing.T) {
 	}
 	want("after it was closed", 5) // SQLite has removed the -wal and -shm files
 }
+
+func TestReadingElsewhereLowersUnread(t *testing.T) {
+	at := func(id string, sec int64, mine bool) Msg {
+		return Msg{Chat: "a", ID: id, FromMe: mine, TS: time.Unix(sec, 0), Text: id}
+	}
+	msgs := []Msg{at("1", 10, false), at("2", 20, false), at("3", 20, false), at("mine", 25, true), at("4", 30, false)}
+	for name, c := range map[string]struct {
+		unread int
+		read   func(*Store) (int, bool, error)
+		want   int
+		ok     bool
+	}{
+		"the last one":            {4, func(s *Store) (int, bool, error) { return s.ReadTo("a", []string{"4"}) }, 0, true},
+		"all, in any order":       {4, func(s *Store) (int, bool, error) { return s.ReadTo("a", []string{"4", "1", "?"}) }, 0, true},
+		"two came later":          {4, func(s *Store) (int, bool, error) { return s.ReadTo("a", []string{"2"}) }, 2, true},
+		"an old one, never up":    {1, func(s *Store) (int, bool, error) { return s.ReadTo("a", []string{"1"}) }, 1, true},
+		"unknown message":         {4, func(s *Store) (int, bool, error) { return s.ReadTo("a", []string{"?"}) }, 4, false},
+		"another chat":            {4, func(s *Store) (int, bool, error) { return s.ReadTo("b", []string{"4"}) }, 4, false},
+		"until a time":            {4, func(s *Store) (int, bool, error) { return s.ReadUntil("a", time.Unix(20, 0)) }, 1, true},
+		"until a time, elsewhere": {4, func(s *Store) (int, bool, error) { return s.ReadUntil("b", time.Unix(99, 0)) }, 4, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, err := Open(filepath.Join(t.TempDir(), "m.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if _, err := s.SaveMsgs(msgs); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.SetUnread("a", c.unread); err != nil {
+				t.Fatal(err)
+			}
+			got, ok, err := c.read(s)
+			if err != nil || ok != c.ok || ok && got != c.want {
+				t.Fatalf("returned %d, %v, %v", got, ok, err)
+			}
+			if n, err := s.Unread("a"); err != nil || n != c.want {
+				t.Fatalf("stored %d, %v; want %d", n, err, c.want)
+			}
+		})
+	}
+}

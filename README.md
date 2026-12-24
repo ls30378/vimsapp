@@ -170,7 +170,7 @@ Without systemd, have your desktop run `vimsapp -background` at login.
 
 ### Unread count in a status bar
 
-`vimsapp -unread` prints only a number, whether or not vimsapp is running. It counts all chats in the list, also muted and archived ones. New messages are added only while vimsapp runs. Reading a chat on the phone doesn't lower the number: open the chat in vimsapp, or clear all counts with `:read`.
+`vimsapp -unread` prints only a number, whether or not vimsapp is running. It counts all chats in the list, also muted and archived ones. The number changes only while vimsapp runs. Reading a chat in vimsapp or on the phone lowers it, and `:read` clears all counts.
 
 For i3 with i3status, set `output_format = "none"` in the `general` part of `~/.config/i3status/config`; if you don't have that file, copy `/etc/i3status.conf` there first. Then save this, with the path to your vimsapp, as `~/.config/i3/status.sh`:
 
