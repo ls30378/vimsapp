@@ -163,7 +163,7 @@ func receive(t *testing.T) *receiving {
 	}
 	wa := whatsapp.New(b.cli, st, waLog.Noop)
 	log := started{waLog.Noop, make(chan struct{})}
-	go func() { b.ended <- runBackground(b.cli, wa, st, true, b.asked, log) }()
+	go func() { b.ended <- runBackground(b.cli, wa, st, true, "", b.asked, log) }()
 	<-log.yes // it connects only when all is in place, so no event comes before
 	return b
 }

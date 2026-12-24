@@ -137,6 +137,7 @@ func (m *model) fileSent(msg whatsapp.FileSentMsg) tea.Cmd {
 	done := m.outbox[0]
 	m.outbox = m.outbox[1:]
 	if msg.Err == nil {
+		m.forget(done.file.Path)
 		m.sentStatus()
 		return tea.Batch(m.addMsg(msg.M), m.sendNext())
 	}
