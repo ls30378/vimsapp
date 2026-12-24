@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1](https://github.com/ls30378/vimsapp/compare/v0.3.0...v0.3.1) (2026-12-24)
+
+
+### Fixed
+
+* **unread:** count chats with unread messages, not messages ([1e36357](https://github.com/ls30378/vimsapp/commit/1e36357956bd28aaafd966df1abda89d22f92f22))
+* **unread:** count chats with unread messages, not messages ([442f23e](https://github.com/ls30378/vimsapp/commit/442f23eec4c38f9ff0a24d7ef8a483a4a7fd6b70))
+
 ## [0.3.0](https://github.com/ls30378/vimsapp/compare/v0.2.0...v0.3.0) (2026-12-24)
 
 
