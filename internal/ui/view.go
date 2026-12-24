@@ -256,6 +256,9 @@ func (m *model) kindLabel(c *store.Chat) string {
 
 func (m *model) topBar() string {
 	t := m.th()
+	if c := m.chat(m.newJID); c != nil && m.lit(c.JID) {
+		return m.fit(m.sty(t.ModeFg, t.Unread).Bold(true).Render(fmt.Sprintf(" ● new message · %d:%s ", m.indexOf(c.JID)+1, c.Name)), m.w, t.Unread)
+	}
 	c := m.openChatPtr()
 	left := m.sty(t.Active, t.Panel).Bold(true).Render(" vimsapp ")
 	if c != nil {
@@ -318,17 +321,21 @@ func (m *model) listLines(w, h int, focus bool) []string {
 		if c.Unread > 0 {
 			bold = true
 		}
-		num := m.sty(t.Dim, bg).Render(fmt.Sprintf("%3d ", m.indexOf(c.JID)+1))
+		numFg, badgeFg := t.Dim, t.Unread
+		if m.lit(c.JID) {
+			bg, fg, numFg, badgeFg = t.Unread, t.ModeFg, t.ModeFg, t.ModeFg
+		}
+		num := m.sty(numFg, bg).Render(fmt.Sprintf("%3d ", m.indexOf(c.JID)+1))
 		badge := ""
 		if c.Unread > 0 {
-			badge = m.sty(t.Unread, bg).Bold(true).Render(fmt.Sprintf(" %d ", c.Unread))
+			badge = m.sty(badgeFg, bg).Bold(true).Render(fmt.Sprintf(" %d ", c.Unread))
 		}
 		nameW := w - 4 - ansi.StringWidthWc(badge)
 		name := m.fit(m.sty(fg, bg).Bold(bold).Render(ansi.TruncateWc(c.Name, nameW, "…")), nameW, bg)
 		lines[row] = num + name + badge
 		row++
 		if m.cfg.Preview && row < h {
-			lines[row] = m.sty(t.Dim, bg).Render(previewLine(c, w, time.Now()))
+			lines[row] = m.sty(numFg, bg).Render(previewLine(c, w, time.Now()))
 			row++
 		}
 	}

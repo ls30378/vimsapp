@@ -99,7 +99,7 @@ vimsapp used to be called wa-tui. On first start it moves `~/.local/share/wa-tui
 | `:set list`, `:set nolist`, `:set info`, `:set noinfo` | panels |
 | `:set bubbles`, `:set nobubbles` | messages as chat bubbles, yours on the right, instead of the compact log (off by default) |
 | `:set preview`, `:set nopreview` | the last message and its time under each chat (off by default) |
-| `:set notify`, `:set nonotify` | desktop notifications on / off |
+| `:set notify`, `:set nonotify` | desktop notifications and blinking on / off |
 | `:plugin` | list plugins; `:plugin add user/repo` installs one from GitHub after showing what it may do; `:plugin update`, `remove`, `enable`, `disable` or `log` and a name |
 | `:set background`, `:set nobackground` | go on [in the background](#running-in-the-background) after quitting (off by default) |
 | `:q`, `Ctrl-c` | quit |
@@ -134,7 +134,9 @@ vimsapp can't show or download the photos and files you receive yet.
 
 New messages show a desktop notification with the sender and text, through `notify-send`. This needs a notification service: most desktops have one; on a plain window manager such as i3, install one (`sudo apt install dunst`). Without it vimsapp rings the terminal bell instead, or shows nothing if it runs in the background.
 
-There is no notification for the chat you are looking at, for chats muted or archived on the phone, or for messages that arrive more than 2 minutes late (after being offline). vimsapp must be running, on the screen or [in the background](#running-in-the-background). In tmux, `set -g focus-events on` lets it know when you look away. Turn notifications off with `:set nonotify`, saved as `"notify": false` in the config file.
+On the screen, the top bar and the chat's row in the list blink for a few seconds, then stay lit until you press a key or open the chat.
+
+There is no notification or blinking for the chat you are looking at, for chats muted or archived on the phone, or for messages that arrive more than 2 minutes late (after being offline). vimsapp must be running, on the screen or [in the background](#running-in-the-background). In tmux, `set -g focus-events on` lets it know when you look away. Turn notifications off with `:set nonotify`, saved as `"notify": false` in the config file.
 
 ## Running in the background
 

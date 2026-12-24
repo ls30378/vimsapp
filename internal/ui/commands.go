@@ -47,7 +47,7 @@ func (m *model) builtinCommands() []command {
 		{cmd: "read", desc: "clear all unread counts here", also: "unread", care: true},
 		flip("bubbles", "messages as chat bubbles", m.cfg.Bubbles),
 		flip("preview", "last message under each chat", m.cfg.Preview),
-		flip("notify", "desktop notifications", m.cfg.Notify),
+		flip("notify", "desktop notifications and blinking", m.cfg.Notify),
 		flip("background", "go on receiving messages after :q", m.cfg.Background),
 		flip("list", "chat list", m.cfg.ShowList),
 		flip("info", "info panel", m.cfg.ShowInfo),

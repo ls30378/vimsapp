@@ -56,6 +56,18 @@ type notifyFailMsg struct{ err error }
 
 func tick() tea.Cmd { return tea.Tick(15*time.Second, func(t time.Time) tea.Msg { return tickMsg(t) }) }
 
+// blinkMsg is the next step of the blinking for a new message
+type blinkMsg struct{}
+
+const (
+	blinkEvery = 500 * time.Millisecond
+	blinkSteps = 8 // even: the first and the last step are lit
+)
+
+func blinkTick() tea.Cmd {
+	return tea.Tick(blinkEvery, func(time.Time) tea.Msg { return blinkMsg{} })
+}
+
 type model struct {
 	wa       Backend
 	st       *store.Store // the UI reads chats from and resets unread counts in the cache
@@ -118,6 +130,10 @@ type model struct {
 	stopAll    bool // and doesn't go on in the background
 	blurred    bool // the terminal said it lost focus; stays false if it never reports focus
 	notifyWarn bool // a failed notification was already reported
+
+	newJID    string // chat of the new message the screen draws attention to, or ""
+	blinkLeft int    // steps still to blink; after that it stays lit until a key is pressed
+	blinking  bool   // a blinkMsg is on its way
 }
 
 // New returns the program's model. login shows the QR screen until the phone links.
@@ -225,6 +241,9 @@ func (m *model) moveSel(d int) {
 
 func (m *model) clearUnread(c *store.Chat) {
 	c.Unread = 0
+	if c.JID == m.newJID {
+		m.newJID = ""
+	}
 	if err := m.st.SetUnread(c.JID, 0); err != nil {
 		m.status = "unread count: " + err.Error()
 	}
@@ -354,6 +373,9 @@ func (m *model) openChat(jid string) tea.Cmd {
 		m.pluginEvent(evChatOpened, c, nil)
 	}
 	m.openJID, m.selJID, m.focusOn, m.scroll, m.help = jid, jid, "chat", 0, false
+	if jid == m.newJID {
+		m.newJID = ""
+	}
 	cmds := []tea.Cmd{m.readOpen()}
 	if c.Group && c.Members == nil {
 		cmds = append(cmds, m.wa.Members(jid))
@@ -526,6 +548,11 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case pluginsStartMsg, pluginsChangedMsg, pluginDoneMsg, pluginCallMsg, pluginTickMsg, draftCheckedMsg, pluginGotMsg:
 		return m, m.updatePlugins(msg)
+	case blinkMsg:
+		m.blinkLeft = max(m.blinkLeft-1, 0)
+		if m.blinking = m.newJID != "" && m.blinkLeft > 0; m.blinking {
+			return m, blinkTick()
+		}
 	case tea.FocusMsg:
 		m.blurred = false
 	case tea.BlurMsg:
@@ -551,6 +578,9 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case whatsapp.ReadElsewhereMsg:
 		if c := m.chat(msg.Chat); c != nil {
 			c.Unread = min(c.Unread, msg.Unread) // the event handler already stored it
+			if c.Unread == 0 && c.JID == m.newJID {
+				m.newJID = ""
+			}
 		}
 	case whatsapp.TypingMsg:
 		if msg.On {
@@ -563,6 +593,9 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.Members = msg.Members
 		}
 	case tea.KeyMsg:
+		if m.blinkLeft == 0 { // while it still blinks, someone typing may not have seen it
+			m.newJID = ""
+		}
 		cmd := m.key(msg)
 		if len(m.draft)+len(m.files) == 0 {
 			delete(m.maybeSent, m.openJID)
@@ -573,13 +606,29 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// alert shows a desktop notification for a new message, unless its chat is being looked at.
+// alert shows a desktop notification for a new message and blinks on the screen, unless its
+// chat is being looked at.
 func (m *model) alert(msg store.Msg) tea.Cmd {
 	c := m.chat(msg.Chat)
 	if !m.cfg.Notify || c == nil || (!m.blurred && c.JID == m.openJID && m.chatShown()) {
 		return nil
 	}
-	return m.show(notify.Message(c.Name, c.Group, msg.SenderName, msg.Text))
+	return tea.Batch(m.blink(c.JID), m.show(notify.Message(c.Name, c.Group, msg.SenderName, msg.Text)))
+}
+
+// blink draws attention to a new message in a chat: the top bar and the chat's row in the list.
+func (m *model) blink(jid string) tea.Cmd {
+	m.newJID, m.blinkLeft = jid, blinkSteps
+	if m.blinking {
+		return nil
+	}
+	m.blinking = true
+	return blinkTick()
+}
+
+// lit reports whether a chat's new message is lit up right now, rather than between two blinks.
+func (m *model) lit(jid string) bool {
+	return jid != "" && jid == m.newJID && m.blinkLeft%2 == 0
 }
 
 // show shows a desktop notification.
