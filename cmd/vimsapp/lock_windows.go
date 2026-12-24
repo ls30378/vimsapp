@@ -8,6 +8,13 @@ import (
 
 const sharingViolation = syscall.Errno(32)
 
+// canStop: there is no signal here that asks a program to end, so there is no background mode.
+const canStop = false
+
+func askToStop(int) error { return errors.ErrUnsupported }
+
+func detached() *syscall.SysProcAttr { return nil }
+
 // openLocked opens the file so that others can only read it while it is open, or fails with
 // errLocked: a second vimsapp asks to write.
 func openLocked(path string) (*os.File, error) {

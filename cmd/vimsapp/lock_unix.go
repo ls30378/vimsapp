@@ -8,6 +8,20 @@ import (
 	"syscall"
 )
 
+// canStop: this system has a way to ask a program to end.
+const canStop = true
+
+// askToStop asks a program to end. One that has ended already is fine.
+func askToStop(pid int) error {
+	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return err
+	}
+	return nil
+}
+
+// detached starts a program apart from this one's terminal, so that closing it doesn't end it.
+func detached() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setsid: true} }
+
 // openLocked opens the file and locks it, or fails with errLocked. A file together with an error
 // is open but couldn't be locked. Programs that vimsapp starts don't inherit the file, so they
 // can't keep the lock.

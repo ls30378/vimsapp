@@ -74,7 +74,7 @@ func (m *model) sendFiles(typed string) tea.Cmd {
 // doesn't lose it.
 func (m *model) sendText(chat, s string) tea.Cmd {
 	m.texts++
-	return m.wa.Send(chat, s)
+	return m.track(chat, m.wa.Send(chat, s))
 }
 
 func (m *model) sendNext() tea.Cmd {
@@ -82,7 +82,7 @@ func (m *model) sendNext() tea.Cmd {
 		return nil
 	}
 	next := m.outbox[0]
-	return m.wa.SendFile(next.chat, next.file.Path, next.caption)
+	return m.track(next.chat, m.wa.SendFile(next.chat, next.file.Path, next.caption))
 }
 
 func (m *model) sendingStatus() string {

@@ -71,6 +71,9 @@ type Client struct {
 	mu     sync.Mutex
 	groups map[string]string // group JID -> subject
 
+	busy   sync.RWMutex // held for reading while an event is handled
+	closed bool
+
 	statusMu sync.Mutex              // held while saving a message of mine or a receipt for one
 	early    map[string]store.Status // receipts that came before their message was saved, by message ID
 }
@@ -80,8 +83,27 @@ func (w *Client) SetSender(send func(tea.Msg)) { w.send = send }
 
 func New(cli *whatsmeow.Client, st *store.Store, log waLog.Logger) *Client {
 	w := &Client{cli: cli, st: st, log: log, groups: map[string]string{}, early: map[string]store.Status{}, send: func(tea.Msg) {}}
-	cli.AddEventHandler(w.handle)
+	// If vimsapp ends between decrypting a message and saving it, WhatsApp sends it again, but it
+	// can't be decrypted twice. So whatsmeow keeps the text until the handler below says it's done.
+	cli.EnableDecryptedEventBuffer = true
+	cli.AddEventHandlerWithSuccessStatus(func(evt any) bool {
+		w.busy.RLock()
+		defer w.busy.RUnlock()
+		if w.closed {
+			return false // a message comes again, next time
+		}
+		w.handle(evt)
+		return true
+	})
 	return w
+}
+
+// Close waits for the events being handled and takes no more. Call it after disconnecting and
+// before closing the stores.
+func (w *Client) Close() {
+	w.busy.Lock()
+	defer w.busy.Unlock()
+	w.closed = true
 }
 
 func (w *Client) handle(evt any) {
@@ -104,9 +126,11 @@ func (w *Client) handle(evt any) {
 		}
 		// if saving failed we can't tell whether it is new: better a repeat than a missed message
 		isNew := added > 0 || err != nil
-		w.send(NewMsg{M: m, Alert: isNew && !m.FromMe && time.Since(m.TS) < alertFor && !w.muted(ctx, e.Info.Chat)})
+		w.send(NewMsg{M: m, Alert: isNew && justCame(m, time.Now()) && !w.muted(ctx, e.Info.Chat)})
 	case *events.Receipt:
 		w.receipt(ctx, e)
+	case *events.MarkChatAsRead:
+		w.markedRead(ctx, e)
 	case *events.HistorySync:
 		w.importHistory(ctx, e)
 	case *events.ChatPresence:
@@ -127,6 +151,11 @@ func (w *Client) handle(evt any) {
 // alertFor is how old a message may be and still notify. After being offline, WhatsApp
 // delivers everything missed at once; those only show as unread.
 const alertFor = 2 * time.Minute
+
+// justCame reports whether a message is from someone else and recent enough to notify.
+func justCame(m store.Msg, now time.Time) bool {
+	return !m.FromMe && now.Sub(m.TS) < alertFor
+}
 
 // muted reports whether a chat was muted or archived on the phone. The setting may be stored
 // under the chat's phone-number JID or its hidden-user (LID) JID, so both are checked.

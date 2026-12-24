@@ -14,16 +14,32 @@ import (
 // maxBody is how many characters of a message a notification shows.
 const maxBody = 200
 
+// Message is the title and body of the notification for a message in a chat.
+func Message(chat string, group bool, sender, text string) (title, body string) {
+	if group {
+		return chat, sender + ": " + text
+	}
+	return chat, text
+}
+
 // Send shows a desktop notification. If that isn't possible it rings the terminal bell
 // instead, which most terminals turn into an "urgent" window, and returns why.
 func Send(title, body string) error {
+	err := Show(title, body)
+	if err != nil {
+		_, _ = os.Stdout.WriteString("\a")
+	}
+	return err
+}
+
+// Show shows a desktop notification, or returns why it can't. It needs no terminal.
+func Show(title, body string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "notify-send", args(title, body)...).CombinedOutput()
 	if err == nil {
 		return nil
 	}
-	_, _ = os.Stdout.WriteString("\a")
 	switch {
 	case errors.Is(err, exec.ErrNotFound):
 		return errors.New("notify-send is not installed")

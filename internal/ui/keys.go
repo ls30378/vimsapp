@@ -351,10 +351,17 @@ func (m *model) exec(c string) tea.Cmd {
 		return m.execPlugin("")
 	case strings.HasPrefix(c, "plugin "):
 		return m.execPlugin(strings.TrimSpace(c[len("plugin "):]))
-	case c == "q!" || c == "qa!":
+	case c == "q!" || c == "quit!":
 		return m.quitNow()
-	case c == "q" || c == "qa" || c == "wq":
+	case c == "q" || c == "quit" || c == "wq":
 		return m.quit()
+	case c == "qa!" || c == "quit all!":
+		m.stopAll = true
+		return m.quitNow()
+	case c == "qa" || c == "quit all":
+		cmd := m.quit()
+		m.stopAll = cmd != nil // if something is still being sent, the next :q is a new choice
+		return cmd
 	case c == "read":
 		m.status = "unread counts cleared here (no read receipts sent)"
 		for _, ch := range m.chats {
@@ -385,6 +392,13 @@ func (m *model) exec(c string) tea.Cmd {
 		m.status = "notifications off"
 		if m.cfg.Notify {
 			m.status = "notifications on"
+		}
+		m.saveCfg()
+	case c == "set background" || c == "set nobackground":
+		m.cfg.Background = c == "set background"
+		m.status = "quitting stops vimsapp"
+		if m.cfg.Background {
+			m.status = "after :q vimsapp goes on in the background · :quit all stops it"
 		}
 		m.saveCfg()
 	case c == "colo" || c == "colorscheme":

@@ -2,6 +2,7 @@ package whatsapp
 
 import (
 	"context"
+	"time"
 
 	"github.com/ls30378/vimsapp/internal/store"
 	"go.mau.fi/whatsmeow/proto/waWeb"
@@ -14,6 +15,12 @@ type ReceiptMsg struct {
 	Chat   string
 	IDs    []string
 	Status store.Status
+}
+
+// ReadElsewhereMsg reports that I read a chat on another device, such as the phone.
+type ReadElsewhereMsg struct {
+	Chat   string
+	Unread int // at most this many are still unread
 }
 
 // receiptStatus says what a receipt means for my messages; Unknown for one to ignore. In a
@@ -31,7 +38,42 @@ func receiptStatus(e *events.Receipt) store.Status {
 	return store.Unknown
 }
 
+// readByMe reports whether a receipt says that I read messages on another device.
+func readByMe(e *events.Receipt) bool {
+	return e.IsFromMe && !skipChat(e.Chat) && (e.Type == types.ReceiptTypeRead || e.Type == types.ReceiptTypeReadSelf)
+}
+
+// markedRead takes "mark as read" from another device. Marking as unread there adds no messages,
+// so it changes nothing here.
+func (w *Client) markedRead(ctx context.Context, e *events.MarkChatAsRead) {
+	if !e.Action.GetRead() || skipChat(e.JID) {
+		return
+	}
+	until := e.Timestamp
+	if s := e.Action.GetMessageRange().GetLastMessageTimestamp(); s > 0 {
+		until = time.Unix(s, 0)
+	}
+	chat := w.normalize(ctx, e.JID).String()
+	unread, ok, err := w.st.ReadUntil(chat, until)
+	w.readElsewhere(chat, unread, ok, err)
+}
+
+func (w *Client) readElsewhere(chat string, unread int, ok bool, err error) {
+	if err != nil {
+		w.log.Errorf("unread count: %v", err)
+	}
+	if ok {
+		w.send(ReadElsewhereMsg{Chat: chat, Unread: unread})
+	}
+}
+
 func (w *Client) receipt(ctx context.Context, e *events.Receipt) {
+	if readByMe(e) {
+		chat := w.normalize(ctx, e.Chat).String()
+		unread, ok, err := w.st.ReadTo(chat, e.MessageIDs)
+		w.readElsewhere(chat, unread, ok, err)
+		return
+	}
 	status := receiptStatus(e)
 	if status == store.Unknown {
 		return

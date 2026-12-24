@@ -6,6 +6,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
+	"math"
+	"os"
 	"strings"
 	"time"
 
@@ -156,6 +159,16 @@ func (s *Store) SetChat(jid, name string, group bool) error {
 	return err
 }
 
+// ChatName returns the name a chat was last stored with ("" if there is none).
+func (s *Store) ChatName(jid string) (string, error) {
+	var name string
+	err := s.db.QueryRow(`SELECT name FROM chats WHERE jid = ?`, jid).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return text.CleanLine(name), err
+}
+
 func (s *Store) SetUnread(jid string, n int) error {
 	_, err := s.db.Exec(`INSERT INTO chats (jid, unread) VALUES (?,?) ON CONFLICT(jid) DO UPDATE SET unread = excluded.unread`, jid, n)
 	return err
@@ -166,6 +179,46 @@ func (s *Store) AddUnread(jid string) error {
 	return err
 }
 
+// ReadTo lowers a chat's unread count after the newest of these messages was read on another
+// device: what came later stays unread. It returns the count, and false if it knows none of the
+// messages, or not the chat.
+func (s *Store) ReadTo(chat string, ids []string) (unread int, ok bool, err error) {
+	var ts, row int64
+	for _, id := range ids {
+		var t, r int64
+		err := s.db.QueryRow(`SELECT ts, rowid FROM messages WHERE chat = ? AND id = ?`, chat, id).Scan(&t, &r)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return 0, false, err
+		}
+		if !ok || t > ts || t == ts && r > row {
+			ts, row, ok = t, r, true
+		}
+	}
+	if !ok {
+		return 0, false, nil
+	}
+	return s.lowerUnread(chat, ts, row)
+}
+
+// ReadUntil is ReadTo for everything up to a time.
+func (s *Store) ReadUntil(chat string, t time.Time) (unread int, ok bool, err error) {
+	return s.lowerUnread(chat, t.Unix(), math.MaxInt64)
+}
+
+// lowerUnread is one statement, so that a message stored meanwhile can't be lost from the count.
+func (s *Store) lowerUnread(chat string, ts, row int64) (unread int, ok bool, err error) {
+	err = s.db.QueryRow(`UPDATE chats SET unread = MIN(unread,
+		(SELECT COUNT(*) FROM messages WHERE chat = chats.jid AND from_me = 0 AND (ts, rowid) > (?, ?)))
+		WHERE jid = ? RETURNING unread`, ts, row, chat).Scan(&unread)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return unread, err == nil, err
+}
+
 // Unread returns a chat's stored unread count (0 for a chat it doesn't know).
 func (s *Store) Unread(jid string) (int, error) {
 	var n int
@@ -173,6 +226,23 @@ func (s *Store) Unread(jid string) (int, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
+	return n, err
+}
+
+// TotalUnread adds up the unread counts of the chats in the cache at path, which another vimsapp
+// may be using: it only reads. Without a cache there is nothing unread.
+func TotalUnread(path string) (int, error) {
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	var n int
+	// a chat without messages isn't in the chat list, so its count can't be seen or cleared there
+	err = db.QueryRow(`SELECT COALESCE(SUM(unread), 0) FROM chats WHERE EXISTS (SELECT 1 FROM messages WHERE chat = chats.jid)`).Scan(&n)
 	return n, err
 }
 
