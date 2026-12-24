@@ -133,8 +133,8 @@ func stopBackground(w io.Writer, dir string) error {
 const maxReconnects = 30
 
 // newReceiver makes what notifies when there is no screen.
-func newReceiver(wa *whatsapp.Client, st *store.Store, notifications bool, log waLog.Logger) *background.Receiver {
-	return background.New(notifications, func(chat string) string {
+func newReceiver(wa *whatsapp.Client, st *store.Store, notifications bool, dataDir string, log waLog.Logger) *background.Receiver {
+	return background.New(notifications, dataDir, func(chat string) string {
 		name, err := st.ChatName(chat) // the client doesn't know groups before it has connected
 		if err != nil {
 			log.Warnf("chat name: %v", err)
@@ -147,11 +147,11 @@ func newReceiver(wa *whatsapp.Client, st *store.Store, notifications bool, log w
 }
 
 // runBackground receives messages until it is asked to end, or WhatsApp ends it for good.
-func runBackground(cli *whatsmeow.Client, wa *whatsapp.Client, st *store.Store, notifications bool, asked <-chan os.Signal, log waLog.Logger) error {
+func runBackground(cli *whatsmeow.Client, wa *whatsapp.Client, st *store.Store, notifications bool, dataDir string, asked <-chan os.Signal, log waLog.Logger) error {
 	if cli.Store.ID == nil {
 		return finalError{errors.New("not linked to a phone yet: start vimsapp without -background and link it first")}
 	}
-	r := newReceiver(wa, st, notifications, log)
+	r := newReceiver(wa, st, notifications, dataDir, log)
 	wa.SetSender(r.Send)
 	showing, stopShowing := context.WithCancel(context.Background())
 	defer stopShowing()

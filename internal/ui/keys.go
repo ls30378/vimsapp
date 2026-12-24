@@ -28,6 +28,9 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 			return m.attachFiles(paths)
 		}
 	}
+	if s == "ctrl+v" && (m.mode == "NORMAL" || m.mode == "INSERT") {
+		return m.paste()
+	}
 	switch m.mode {
 	case "INSERT":
 		return m.keyInsert(k, s)
@@ -66,6 +69,7 @@ func (m *model) keyInsert(k tea.KeyMsg, s string) tea.Cmd {
 		m.draft = append(m.draft, '\n')
 	case "backspace":
 		if n := len(m.files); n > 0 && len(m.draft) == 0 {
+			m.forget(m.files[n-1].Path)
 			m.files = m.files[:n-1]
 		}
 		if n := len(m.draft); n > 0 {

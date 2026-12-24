@@ -7,10 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/ls30378/vimsapp/internal/notify"
 	"github.com/ls30378/vimsapp/internal/store"
 	"github.com/ls30378/vimsapp/internal/whatsapp"
 	waLog "go.mau.fi/whatsmeow/util/log"
@@ -38,7 +41,7 @@ func start(t *testing.T, fail error) (*Receiver, *lines, chan string) {
 	t.Helper()
 	log, shown := &lines{Logger: waLog.Noop}, make(chan string, 10)
 	names := map[string]string{"ana@s.whatsapp.net": "Ana Kelmendi", "fam@g.us": "Family"}
-	r := New(true, func(chat string) string { return names[chat] }, log)
+	r := New(true, t.TempDir(), func(chat string) string { return names[chat] }, log)
 	r.show = func(title, body string) error {
 		shown <- title + " | " + body
 		return fail
@@ -78,7 +81,7 @@ func TestNotifiesLikeTheScreen(t *testing.T) {
 }
 
 func TestTheSettingStopsNotifications(t *testing.T) {
-	r := New(false, func(string) string { return "" }, waLog.Noop) // Run isn't running: nothing is taken off
+	r := New(false, "", func(string) string { return "" }, waLog.Noop) // Run isn't running: nothing is taken off
 	r.Send(incoming("fam@g.us", "Mom", "off"))
 	if len(r.queue) != 0 {
 		t.Fatal("nothing should be waiting to be shown")
@@ -102,7 +105,7 @@ func TestAFailureIsLoggedOnceAndTheNextIsStillTried(t *testing.T) {
 
 func TestASlowServiceNeverBlocksTheClient(t *testing.T) {
 	log := &lines{Logger: waLog.Noop}
-	r := New(true, func(string) string { return "" }, log) // Run isn't running: nothing is taken off
+	r := New(true, "", func(string) string { return "" }, log) // Run isn't running: nothing is taken off
 	done := make(chan struct{})
 	go func() {
 		for range maxWaiting + 1 {
@@ -122,7 +125,7 @@ func TestASlowServiceNeverBlocksTheClient(t *testing.T) {
 
 func TestNothingMoreIsShownAfterTheEnd(t *testing.T) {
 	for range 20 { // the wrong order would only come up by chance
-		r := New(true, func(string) string { return "" }, waLog.Noop)
+		r := New(true, "", func(string) string { return "" }, waLog.Noop)
 		ctx, cancel := context.WithCancel(context.Background())
 		shown := 0
 		r.show = func(string, string) error {
@@ -151,10 +154,25 @@ func TestAFailureRingsNoBell(t *testing.T) {
 	stdout := os.Stdout
 	os.Stdout = out
 	defer func() { os.Stdout = stdout }()
-	if err := New(true, nil, waLog.Noop).show("a", "b"); err == nil {
+	if err := New(true, "", nil, waLog.Noop).show("a", "b"); err == nil {
 		t.Error("it should have failed")
 	}
 	if b, err := os.ReadFile(out.Name()); err != nil || len(b) != 0 {
 		t.Errorf("wrote %q (%v)", b, err)
+	}
+}
+
+func TestNotesWhenAMessageCameForStatusBars(t *testing.T) {
+	r, _, shown := start(t, nil)
+	before := time.Now().Unix()
+	r.Send(incoming("ana@s.whatsapp.net", "Ana Kelmendi", "hi"))
+	next(t, shown) // noted before it is shown
+	data, err := os.ReadFile(filepath.Join(r.dir, notify.AlertFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at, err := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
+	if err != nil || at < before || at > time.Now().Unix() {
+		t.Fatalf("noted %q, %v", data, err)
 	}
 }

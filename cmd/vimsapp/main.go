@@ -194,11 +194,12 @@ func run(next *handover) error {
 
 	wa := whatsapp.New(cli, st, logger)
 	if *inBack {
-		return runBackground(cli, wa, st, cfg.Notify, asked, logger.Sub("background"))
+		return runBackground(cli, wa, st, cfg.Notify, *dataDir, asked, logger.Sub("background"))
 	}
 	linking := cli.Store.ID == nil && !*offline
 	var p *tea.Program
 	model := ui.New(wa, st, cfg, themes, order, linking)
+	ui.UseData(model, *dataDir)
 	exe, err := os.Executable()
 	if err == nil {
 		var stop func()
@@ -291,7 +292,7 @@ func run(next *handover) error {
 		return err
 	}
 	handing.Store(true)
-	r := newReceiver(wa, st, cfg.Notify, next.log)
+	r := newReceiver(wa, st, cfg.Notify, *dataDir, next.log)
 	events.divert(r)
 	if byUser || next.windowGone { // after a crash the interface may be in any state
 		finishSending(model, r, finishWait, next.log)

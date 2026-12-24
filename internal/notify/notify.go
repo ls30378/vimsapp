@@ -7,9 +7,21 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
+
+// AlertFile, in the data folder, holds when vimsapp last drew attention to a new message, in
+// seconds since 1970. Status bars read it to blink.
+const AlertFile = "alert"
+
+// Mark notes in the data folder that a new message came just now.
+func Mark(dir string) error {
+	now := strconv.FormatInt(time.Now().Unix(), 10)
+	return os.WriteFile(filepath.Join(dir, AlertFile), []byte(now+"\n"), 0o600)
+}
 
 // maxBody is how many characters of a message a notification shows.
 const maxBody = 200

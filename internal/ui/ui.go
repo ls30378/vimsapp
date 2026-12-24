@@ -13,6 +13,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/ls30378/vimsapp/internal/attach"
+	"github.com/ls30378/vimsapp/internal/clipboard"
 	"github.com/ls30378/vimsapp/internal/notify"
 	"github.com/ls30378/vimsapp/internal/store"
 	"github.com/ls30378/vimsapp/internal/text"
@@ -44,7 +45,7 @@ var keymap = [][2]string{
 	{"j / k", "move down / up, scroll"}, {"gg / G", "top / bottom"}, {"l / Enter", "open chat"},
 	{"h", "back to chat list"}, {"Space e", "show / hide chat list"}, {"Space i", "show / hide info panel"},
 	{"Space t", "pick colour theme"}, {"T", "next colour theme"}, {"J / K", "next / previous chat"},
-	{"i", "write a message (INSERT)"}, {"Alt-Enter", "new line (or Ctrl-j)"}, {":smi", "emoji while writing: Tab, Enter"}, {":history", "older messages (or k at the top)"}, {"Esc", "back to NORMAL"}, {"/", "search chats"},
+	{"i", "write a message (INSERT)"}, {"Ctrl-v", "attach the copied picture"}, {"Alt-Enter", "new line (or Ctrl-j)"}, {":smi", "emoji while writing: Tab, Enter"}, {":history", "older messages (or k at the top)"}, {"Esc", "back to NORMAL"}, {"/", "search chats"},
 	{":", "all commands, type to search"}, {":3", "open chat 3"}, {"Space p", "keys from plugins"}, {":plugin", "plugins"},
 	{"Ctrl-d / u", "scroll half page"}, {"?", "toggle this help"},
 }
@@ -126,10 +127,12 @@ type model struct {
 	plug *plugins // nil if plugins can't be used
 
 	notify     func(title, body string) error
-	quitting   bool // vimsapp is about to end
-	stopAll    bool // and doesn't go on in the background
-	blurred    bool // the terminal said it lost focus; stays false if it never reports focus
-	notifyWarn bool // a failed notification was already reported
+	clip       clip   // the desktop's clipboard, for Ctrl-v
+	dataDir    string // the data folder, or "" if the interface may not write there
+	quitting   bool   // vimsapp is about to end
+	stopAll    bool   // and doesn't go on in the background
+	blurred    bool   // the terminal said it lost focus; stays false if it never reports focus
+	notifyWarn bool   // a failed notification was already reported
 
 	newJID    string // chat of the new message the screen draws attention to, or ""
 	blinkLeft int    // steps still to blink; after that it stays lit until a key is pressed
@@ -143,7 +146,7 @@ func New(wa Backend, st *store.Store, cfg *theme.Config, themes map[string]theme
 
 func newModel(wa Backend, st *store.Store, cfg *theme.Config, themes map[string]theme.Theme, order []string, login bool) *model {
 	m := &model{wa: wa, st: st, cfg: cfg, themes: themes, themeIDs: order, login: login, focusOn: "list", mode: "NORMAL",
-		typing: map[string]time.Time{}, unsent: map[string]string{}, unsentFiles: map[string][]attach.File{}, maybeSent: map[string]bool{}, emoClosed: -1, limits: map[string]int{}, histAsk: map[string]time.Time{}, histDone: map[string]bool{}, notify: notify.Send}
+		typing: map[string]time.Time{}, unsent: map[string]string{}, unsentFiles: map[string][]attach.File{}, maybeSent: map[string]bool{}, emoClosed: -1, limits: map[string]int{}, histAsk: map[string]time.Time{}, histDone: map[string]bool{}, notify: notify.Send, clip: clipboard.Desktop{}}
 	if !cfg.ShowList {
 		m.focusOn = "chat" // the list is hidden, so the keys work on the messages
 	}
@@ -567,6 +570,8 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.addMsg(msg.M)
 	case whatsapp.FileSentMsg:
 		return m, m.fileSent(msg)
+	case pastedMsg:
+		return m, m.pasted(msg)
 	case whatsapp.ReceiptMsg:
 		if c := m.chat(msg.Chat); c != nil {
 			for i := range c.Msgs {
@@ -613,7 +618,7 @@ func (m *model) alert(msg store.Msg) tea.Cmd {
 	if !m.cfg.Notify || c == nil || (!m.blurred && c.JID == m.openJID && m.chatShown()) {
 		return nil
 	}
-	return tea.Batch(m.blink(c.JID), m.show(notify.Message(c.Name, c.Group, msg.SenderName, msg.Text)))
+	return tea.Batch(m.blink(c.JID), m.mark(), m.show(notify.Message(c.Name, c.Group, msg.SenderName, msg.Text)))
 }
 
 // blink draws attention to a new message in a chat: the top bar and the chat's row in the list.

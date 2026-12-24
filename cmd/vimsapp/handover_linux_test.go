@@ -245,7 +245,7 @@ func TestTheUserHearsWhatWasNotSentAfterTheWindowClosed(t *testing.T) {
 		for _, k := range []tea.KeyMsg{{Type: tea.KeyEnter}, {Type: tea.KeyRunes, Runes: []rune("i")}, {Type: tea.KeyRunes, Runes: []rune("hi")}, {Type: tea.KeyEnter}} {
 			m.Update(k)
 		}
-		r := newReceiver(wa, b.st, true, waLog.Noop)
+		r := newReceiver(wa, b.st, true, "", waLog.Noop)
 		r.Send(whatsapp.NewMsg{Alert: true, M: store.Msg{Chat: "38344111222@s.whatsapp.net", Text: "came meanwhile"}})
 		finishSending(m, r, time.Minute, waLog.Noop)
 		if got := b.shown(); !strings.HasPrefix(got, "+38344111222 | came meanwhile\n"+want) {
@@ -338,7 +338,7 @@ func TestNotGoingOnIsSaidOnTheDesktopIfTheWindowIsGone(t *testing.T) {
 // A message that comes while the screen ends is notified by what comes after it, once.
 func TestMessagesBetweenTheScreenAndTheBackground(t *testing.T) {
 	shown := desktop(t)
-	r := background.New(true, func(string) string { return "Ana" }, waLog.Noop)
+	r := background.New(true, "", func(string) string { return "Ana" }, waLog.Noop)
 	msg := func(id string) whatsapp.NewMsg {
 		return whatsapp.NewMsg{Alert: true, M: store.Msg{Chat: "ana@s.whatsapp.net", ID: id, Text: id}}
 	}

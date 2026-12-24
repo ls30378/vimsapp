@@ -3,6 +3,7 @@
 package background
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
@@ -20,6 +21,7 @@ const maxWaiting = 50
 // Receiver takes the client's events in place of the interface.
 type Receiver struct {
 	notify bool
+	dir    string                   // the data folder, where it notes that a new message came, or ""
 	name   func(chat string) string // a chat's display name, or "" if it isn't known
 	log    waLog.Logger
 	show   func(title, body string) error
@@ -27,9 +29,10 @@ type Receiver struct {
 	warned bool // a failed notification was already logged; only Run uses it
 }
 
-// New returns a receiver. notifications is the user's setting.
-func New(notifications bool, name func(chat string) string, log waLog.Logger) *Receiver {
-	return &Receiver{notify: notifications, name: name, log: log, show: notify.Show, queue: make(chan store.Msg, maxWaiting)}
+// New returns a receiver. notifications is the user's setting. In the data folder dir it notes
+// when a new message came, for status bars.
+func New(notifications bool, dir string, name func(chat string) string, log waLog.Logger) *Receiver {
+	return &Receiver{notify: notifications, dir: dir, name: name, log: log, show: notify.Show, queue: make(chan store.Msg, maxWaiting)}
 }
 
 // Send takes an event, as the client's sender. It never waits: the client can't receive the next
@@ -90,7 +93,11 @@ func (r *Receiver) alert(m store.Msg) {
 	if name == "" {
 		name = "+" + number
 	}
-	err := r.show(notify.Message(name, server == "g.us", m.SenderName, m.Text))
+	var err error
+	if r.dir != "" {
+		err = notify.Mark(r.dir) // first: showing may take seconds
+	}
+	err = cmp.Or(r.show(notify.Message(name, server == "g.us", m.SenderName, m.Text)), err)
 	if err != nil && !r.warned { // it would fail the same way for every message
 		r.warned = true
 		r.log.Warnf("notifications: %s", text.CleanLine(err.Error()))

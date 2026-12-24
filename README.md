@@ -83,6 +83,7 @@ vimsapp used to be called wa-tui. On first start it moves `~/.local/share/wa-tui
 | `Alt-Enter` or `Ctrl-j` (INSERT) | new line; the input grows to 4 lines, then scrolls |
 | `:` + 2 letters (INSERT) | emoji suggestions, like WhatsApp: `Tab`/`→`/`Ctrl-n` next, `Shift-Tab`/`←`/`Ctrl-p` previous, `Enter` insert, `Esc` close. A full code like `:thumbsup:` is replaced as you type the closing `:`. While the row is open, Enter picks an emoji; to send a message ending in a word like `:ok`, press Esc first |
 | drop files, or paste their full paths | attach them to the message, `Enter` sends |
+| `Ctrl-v` | attach the picture you copied, or the files copied in a file manager (Linux) |
 | `/` | search chats |
 | `Space e` | show / hide chat list |
 | `Space i` | show / hide info panel |
@@ -112,6 +113,8 @@ Your messages show `✓` once sent, `✓✓` when delivered and a coloured `✓�
 ## Sending photos, videos and files
 
 Open a chat and drop one or more files on the terminal, or paste their full paths. They show above the message, and nothing is sent until you press `Enter`. You can add more files the same way; `Backspace` in an empty message removes the last one.
+
+`Ctrl-v` attaches the picture in the clipboard, such as a screenshot or an image copied in a browser, or the files you copied in a file manager. This works on Linux and needs `xclip`, or `wl-clipboard` under Wayland (`sudo apt install xclip`). The picture is kept in the data folder until it is sent. To paste text, use your terminal's own paste key, often `Ctrl-Shift-v`. If your terminal pastes text on `Ctrl-v` too, vimsapp never sees the key.
 
 | File | Sent as |
 |---|---|
@@ -191,6 +194,16 @@ status_command ~/.config/i3/status.sh
 
 This shows the bar without i3status's colours.
 
+To make a bar blink when a message comes: each time vimsapp notifies you about one, it writes the time, in seconds since 1970, to the file `alert` in its data folder. A script that the bar runs every second can blink while that time is a few seconds old:
+
+```sh
+at=$(cat "$HOME/.local/share/vimsapp/alert" 2>/dev/null)
+age=$(($(date +%s) - ${at:-0}))
+[ "$age" -lt 8 ] && [ $((age % 2)) = 0 ] && echo "new message"
+```
+
+`:set nonotify` turns this off as well.
+
 ## Themes
 
 Built in: `whatsapp`, `tokyonight`, `gruvbox`, `nord`, `rosepine`, `catppuccin`, `latte`. The theme and panel state are saved to the config file when you change them.
@@ -250,6 +263,7 @@ internal/ui/         Bubble Tea model, keys, view, emoji picker, debug log
 internal/notify/     desktop notifications
 internal/background/ notifies about new messages when there is no screen
 internal/attach/     recognises dropped files and how to send them
+internal/clipboard/  reads a copied picture or copied files from the desktop
 internal/plugin/     plugins: their processes, permissions, storage and installing
 internal/theme/      themes and the config file
 internal/text/       Clean: makes message text safe and predictable to draw
