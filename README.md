@@ -151,7 +151,7 @@ To stop vimsapp completely, use `:quit all` (or `:qa`) instead of `:q`. From the
 | `vimsapp -status` | says whether vimsapp is open, in the background or not running |
 | `vimsapp -stop` | stops the one in the background, never one with a screen |
 | `vimsapp -background` | runs without a screen, once your account is linked; the terminal stays busy until you stop it |
-| `vimsapp -unread` | prints the number of unread messages |
+| `vimsapp -unread` | prints the number of chats with unread messages |
 
 [Plugins](#plugins) don't run in the background. They start again with the screen.
 
@@ -170,7 +170,7 @@ Without systemd, have your desktop run `vimsapp -background` at login.
 
 ### Unread count in a status bar
 
-`vimsapp -unread` prints only a number, whether or not vimsapp is running. It counts all chats in the list, also muted and archived ones. The number changes only while vimsapp runs. Reading a chat in vimsapp or on the phone lowers it, and `:read` clears all counts.
+`vimsapp -unread` prints only a number, whether or not vimsapp is running. It counts the chats with unread messages, as the bottom of vimsapp's screen does, including muted and archived ones. The number changes only while vimsapp runs. Reading a chat in vimsapp or on the phone lowers it, and `:read` sets it to 0.
 
 For i3 with i3status, set `output_format = "none"` in the `general` part of `~/.config/i3status/config`; if you don't have that file, copy `/etc/i3status.conf` there first. Then save this, with the path to your vimsapp, as `~/.config/i3/status.sh`:
 

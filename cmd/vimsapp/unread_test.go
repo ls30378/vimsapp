@@ -39,7 +39,7 @@ func TestUnreadPrintsOnlyANumber(t *testing.T) {
 	if err := st.SetUnread("a@s.whatsapp.net", 12); err != nil {
 		t.Fatal(err)
 	}
-	want(dir, "12\n")
+	want(dir, "1\n")
 }
 
 // The real program: asking for the count neither starts vimsapp nor moves the data of wa-tui.

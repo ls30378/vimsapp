@@ -125,11 +125,11 @@ func TestStatusOnlyMovesUp(t *testing.T) {
 	}
 }
 
-func TestTotalUnread(t *testing.T) {
+func TestUnreadChats(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "m.db")
 	want := func(when string, want int) {
 		t.Helper()
-		if n, err := TotalUnread(path); err != nil || n != want {
+		if n, err := UnreadChats(path); err != nil || n != want {
 			t.Fatalf("%s: %d, %v, want %d", when, n, err, want)
 		}
 	}
@@ -150,7 +150,7 @@ func TestTotalUnread(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want("while it is open", 5)
+	want("while it is open", 2)
 
 	// what a crash leaves behind: a program that could write would tidy up the -wal file
 	crashed := filepath.Join(t.TempDir(), "m.db")
@@ -165,7 +165,7 @@ func TestTotalUnread(t *testing.T) {
 		}
 		before[end] = b
 	}
-	if n, err := TotalUnread(crashed); err != nil || n != 5 {
+	if n, err := UnreadChats(crashed); err != nil || n != 2 {
 		t.Fatalf("after a crash: %d, %v", n, err)
 	}
 	for end, b := range before {
@@ -181,14 +181,14 @@ func TestTotalUnread(t *testing.T) {
 	if _, err := tx.Exec(`UPDATE chats SET unread = 9`); err != nil {
 		t.Fatal(err)
 	}
-	want("while something is being written", 5)
+	want("while something is being written", 2)
 	if err := tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	want("after it was closed", 5) // SQLite has removed the -wal and -shm files
+	want("after it was closed", 2) // SQLite has removed the -wal and -shm files
 }
 
 func TestReadingElsewhereLowersUnread(t *testing.T) {
