@@ -60,7 +60,9 @@ func TestStoreLoadsChatsInOrder(t *testing.T) {
 
 func TestAnOldCacheKeepsItsMessages(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "m.db")
-	db, err := sql.Open("sqlite", "file:"+path)
+	// in WAL mode, as Open has left every cache: several Opens that switch to WAL at once
+	// can fail with "database is locked"
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +72,7 @@ func TestAnOldCacheKeepsItsMessages(t *testing.T) {
 	}
 	db.Close()
 	errs := make(chan error)
-	for range 4 { // several at once, as when two terminals start vimsapp
+	for range 4 { // several at once: the upgrade must hold even without the lock on the data folder
 		go func() { _, err := Open(path); errs <- err }()
 	}
 	for range 4 {
