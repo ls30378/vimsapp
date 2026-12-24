@@ -75,7 +75,7 @@ func run(next *handover) error {
 	pairPhone := flag.String("pair-phone", "", "link with an 8-character code instead of a QR: your number with country code, digits only")
 	offline := flag.Bool("offline", false, "browse the message cache without connecting to WhatsApp")
 	showVersion := flag.Bool("version", false, "print the version and exit")
-	unread := flag.Bool("unread", false, "print the number of unread messages and exit, for status bars")
+	unread := flag.Bool("unread", false, "print the number of chats with unread messages and exit, for status bars")
 	inBack := flag.Bool("background", false, "receive messages and show notifications without a screen")
 	status := flag.Bool("status", false, "print whether vimsapp is running and exit")
 	stop := flag.Bool("stop", false, "stop the vimsapp that runs in the background and exit")

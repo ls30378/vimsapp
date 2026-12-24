@@ -229,9 +229,9 @@ func (s *Store) Unread(jid string) (int, error) {
 	return n, err
 }
 
-// TotalUnread adds up the unread counts of the chats in the cache at path, which another vimsapp
+// UnreadChats counts the chats with unread messages in the cache at path, which another vimsapp
 // may be using: it only reads. Without a cache there is nothing unread.
-func TotalUnread(path string) (int, error) {
+func UnreadChats(path string) (int, error) {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
 	}
@@ -242,7 +242,7 @@ func TotalUnread(path string) (int, error) {
 	defer db.Close()
 	var n int
 	// a chat without messages isn't in the chat list, so its count can't be seen or cleared there
-	err = db.QueryRow(`SELECT COALESCE(SUM(unread), 0) FROM chats WHERE EXISTS (SELECT 1 FROM messages WHERE chat = chats.jid)`).Scan(&n)
+	err = db.QueryRow(`SELECT COUNT(*) FROM chats WHERE unread > 0 AND EXISTS (SELECT 1 FROM messages WHERE chat = chats.jid)`).Scan(&n)
 	return n, err
 }
 

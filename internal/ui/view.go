@@ -663,7 +663,11 @@ func (m *model) statusBar() string {
 		left += d.Render(fmt.Sprintf("[%d:", m.indexOf(c.JID)+1)) + m.sty(t.Fg, t.Bar).Render(c.Name) + d.Render("] ")
 	}
 	if unread > 0 {
-		left += m.sty(t.Unread, t.Bar).Render(fmt.Sprintf("● %d unread", unread))
+		chats := "chats"
+		if unread == 1 {
+			chats = "chat"
+		}
+		left += m.sty(t.Unread, t.Bar).Render(fmt.Sprintf("● %d unread %s", unread, chats))
 	}
 	mode := m.sty(t.ModeFg, t.Modes[m.mode]).Bold(true).Render(" " + m.mode + " ")
 	left += m.pluginStatusBar(m.w - ansi.StringWidthWc(left) - ansi.StringWidthWc(mode))

@@ -88,9 +88,14 @@ func TestScrollbarFollowsTheScroll(t *testing.T) {
 
 func TestStatusBarCountsUnreadChats(t *testing.T) {
 	m := testModel(t)
-	if bar := ansi.Strip(m.statusBar()); !strings.Contains(bar, "● 1 unread") { // Ana, with 2 messages
+	if bar := ansi.Strip(m.statusBar()); !strings.Contains(bar, "● 1 unread chat") || strings.Contains(bar, "chats") { // Ana, with 2 messages
 		t.Fatalf("%q", bar)
 	}
+	m.chats[1].Unread = 5
+	if bar := ansi.Strip(m.statusBar()); !strings.Contains(bar, "● 2 unread chats") {
+		t.Fatalf("%q", bar)
+	}
+	m.chats[1].Unread = 0
 	m.chats[0].Unread = 0
 	if bar := ansi.Strip(m.statusBar()); strings.Contains(bar, "unread") {
 		t.Fatalf("%q", bar)
