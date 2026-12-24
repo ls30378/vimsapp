@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/ls30378/vimsapp/compare/v0.4.0...v0.5.0) (2026-12-24)
+
+
+### New
+
+* **ui:** attach the copied picture with Ctrl-v and let status bars blink on new messages ([9d3c8d8](https://github.com/ls30378/vimsapp/commit/9d3c8d89d6d975f00bcadafb5fd81d4f4aa1ff13))
+* **ui:** attach the copied picture with Ctrl-v and let status bars blink on new messages ([835500c](https://github.com/ls30378/vimsapp/commit/835500c17a256f89ee7c5982f4a144a2c69e4760))
+
 ## [0.4.0](https://github.com/ls30378/vimsapp/compare/v0.3.1...v0.4.0) (2026-12-24)
 
 
