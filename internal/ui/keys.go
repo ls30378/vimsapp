@@ -392,6 +392,8 @@ func (m *model) exec(c string) tea.Cmd {
 		m.status = "notifications off"
 		if m.cfg.Notify {
 			m.status = "notifications on"
+		} else {
+			m.newJID = "" // stop the blinking too
 		}
 		m.saveCfg()
 	case c == "set background" || c == "set nobackground":

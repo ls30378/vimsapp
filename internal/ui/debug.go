@@ -56,7 +56,7 @@ func debugMsg(m *model, msg tea.Msg) {
 		dlog("mouse %v", msg)
 	case tea.WindowSizeMsg:
 		dlog("size %dx%d", msg.Width, msg.Height)
-	case tickMsg:
+	case tickMsg, blinkMsg:
 	default:
 		dlog("msg %T", msg)
 	}
