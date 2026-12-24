@@ -10,6 +10,7 @@ A WhatsApp client for the terminal, with vim keys. It signs in as a **linked dev
 - Read and write in your chats and groups without leaving the keyboard.
 - **Send photos, videos, audio and documents**: drop a file on the terminal, press `Enter`. [More](#sending-photos-videos-and-files)
 - See ticks, desktop notifications and emoji suggestions.
+- Keep getting notifications after you quit, if you want. [More](#running-in-the-background)
 - Pick a theme or make your own, and add [plugins](#plugins).
 
 ![vimsapp with a group chat open, messages shown as bubbles](docs/screenshot.png)
@@ -65,7 +66,7 @@ After linking, the phone sends recent history; chats fill in as it arrives.
 
 ## Your data
 
-vimsapp stores your data only on your computer, and connects only to WhatsApp. The session, message cache and log are in `~/.local/share/vimsapp/`, the settings in `~/.config/vimsapp/config.json`. **The session file gives access to your account, and the cache holds your messages unencrypted**, so don't share that folder. Only your user can open it. Only one vimsapp can use it at a time: a second one says so and ends. To unlink, remove the device on the phone and delete the folder.
+vimsapp stores your data only on your computer, and connects only to WhatsApp. The session, message cache and log are in `~/.local/share/vimsapp/`, the settings in `~/.config/vimsapp/config.json`. **The session file gives access to your account, and the cache holds your messages unencrypted**, so don't share that folder. Only your user can open it. Only one vimsapp can use it at a time: a second one says so and ends, unless the first [runs in the background](#running-in-the-background) and can make way. To unlink, remove the device on the phone and delete the folder.
 
 vimsapp used to be called wa-tui. On first start it moves `~/.local/share/wa-tui` and `~/.config/wa-tui` to the new names, so the linked session, chats and settings carry over.
 
@@ -100,7 +101,9 @@ vimsapp used to be called wa-tui. On first start it moves `~/.local/share/wa-tui
 | `:set preview`, `:set nopreview` | the last message and its time under each chat (off by default) |
 | `:set notify`, `:set nonotify` | desktop notifications on / off |
 | `:plugin` | list plugins; `:plugin add user/repo` installs one from GitHub after showing what it may do; `:plugin update`, `remove`, `enable`, `disable` or `log` and a name |
+| `:set background`, `:set nobackground` | go on [in the background](#running-in-the-background) after quitting (off by default) |
 | `:q`, `Ctrl-c` | quit |
+| `:quit all`, `:qa` | quit, and don't go on in the background; `:qa!` does so even while something is being sent |
 
 ## Ticks
 
@@ -129,9 +132,62 @@ vimsapp can't show or download the photos and files you receive yet.
 
 ## Notifications
 
-New messages show a desktop notification with the sender and text, through `notify-send`. This needs a notification service: most desktops have one; on a plain window manager such as i3, install one (`sudo apt install dunst`). Without it vimsapp rings the terminal bell instead.
+New messages show a desktop notification with the sender and text, through `notify-send`. This needs a notification service: most desktops have one; on a plain window manager such as i3, install one (`sudo apt install dunst`). Without it vimsapp rings the terminal bell instead, or shows nothing if it runs in the background.
 
-There is no notification for the chat you are looking at, for chats muted or archived on the phone, or for messages that arrive more than 2 minutes late (after being offline). vimsapp must be running. In tmux, `set -g focus-events on` lets it know when you look away. Turn notifications off with `:set nonotify`, saved as `"notify": false` in the config file.
+There is no notification for the chat you are looking at, for chats muted or archived on the phone, or for messages that arrive more than 2 minutes late (after being offline). vimsapp must be running, on the screen or [in the background](#running-in-the-background). In tmux, `set -g focus-events on` lets it know when you look away. Turn notifications off with `:set nonotify`, saved as `"notify": false` in the config file.
+
+## Running in the background
+
+With `:set background`, vimsapp goes on without a screen after `:q`, `Ctrl-c` or closing the terminal window. It stays connected, saves new messages, counts them as unread and shows notifications by the same rules as above. It never marks a message as read. The setting is saved, and off until you turn it on.
+
+Start `vimsapp` as usual to get the screen back: the one in the background makes way for it. Messages that arrive during the switch come in right after it.
+
+If you close the window while a message or file is being sent, vimsapp finishes that first, for up to 15 minutes. If it doesn't work out, a notification names the chat, unless you turned notifications off. A new vimsapp can't start until then.
+
+To stop vimsapp completely, use `:quit all` (or `:qa`) instead of `:q`. From the shell:
+
+| Command | What it does |
+|---|---|
+| `vimsapp -status` | says whether vimsapp is open, in the background or not running |
+| `vimsapp -stop` | stops the one in the background, never one with a screen |
+| `vimsapp -background` | runs without a screen, once your account is linked; the terminal stays busy until you stop it |
+| `vimsapp -unread` | prints the number of unread messages |
+
+[Plugins](#plugins) don't run in the background. They start again with the screen.
+
+### Start at login
+
+On Linux with systemd, once your account is linked:
+
+```sh
+vimsapp -autostart on    # start in the background at every login, and now if it isn't open
+vimsapp -autostart off   # stop that
+```
+
+`on` writes a service for your user, prints where, and turns on `:set background`. The service starts the program from where it is now, so run `on` again if you move it. After `off`, `:q` still goes on in the background until you type `:set nobackground`.
+
+Without systemd, have your desktop run `vimsapp -background` at login.
+
+### Unread count in a status bar
+
+`vimsapp -unread` prints only a number, whether or not vimsapp is running. It counts all chats in the list, also muted and archived ones. New messages are added only while vimsapp runs. Reading a chat on the phone doesn't lower the number: open the chat in vimsapp, or clear all counts with `:read`.
+
+For i3 with i3status, set `output_format = "none"` in the `general` part of `~/.config/i3status/config`; if you don't have that file, copy `/etc/i3status.conf` there first. Then save this, with the path to your vimsapp, as `~/.config/i3/status.sh`:
+
+```sh
+#!/bin/sh
+i3status | while read -r line; do
+    echo "WhatsApp: $("$HOME/.local/bin/vimsapp" -unread) | $line" || exit 1
+done
+```
+
+Make it executable with `chmod +x ~/.config/i3/status.sh`, and use it in the `bar` part of the i3 config:
+
+```
+status_command ~/.config/i3/status.sh
+```
+
+This shows the bar without i3status's colours.
 
 ## Themes
 
@@ -190,6 +246,7 @@ internal/whatsapp/   whatsmeow client: events, history, sending, read receipts, 
 internal/store/      SQLite cache of messages and chats
 internal/ui/         Bubble Tea model, keys, view, emoji picker, debug log
 internal/notify/     desktop notifications
+internal/background/ notifies about new messages when there is no screen
 internal/attach/     recognises dropped files and how to send them
 internal/plugin/     plugins: their processes, permissions, storage and installing
 internal/theme/      themes and the config file
