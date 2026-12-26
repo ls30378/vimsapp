@@ -40,6 +40,7 @@ func (m *model) logLines(w, h int) []string {
 	var lines []string
 	first, end := make([]int, len(c.Msgs)), make([]int, len(c.Msgs)) // each message's rows
 	var lastDay string
+	newRow := -1 // the "new messages" line
 	rule := func(label, color string) {
 		label = " " + label + " "
 		side := max(2, (w-2-ansi.StringWidthWc(label))/2)
@@ -55,6 +56,7 @@ func (m *model) logLines(w, h int) []string {
 		}
 		if msg.ID == m.newFrom && m.newFrom != "" {
 			grouped, ruled = false, true
+			newRow = len(lines)
 			rule("new messages", t.Unread)
 		}
 		if m.cfg.Bubbles {
@@ -84,6 +86,9 @@ func (m *model) logLines(w, h int) []string {
 	for i := range c.Msgs { // the line above the oldest message moved them all down
 		first[i], end[i] = first[i]+1, end[i]+1
 	}
+	if newRow >= 0 {
+		newRow++
+	}
 	var footer []string
 	if until, ok := m.typing[c.JID]; ok && time.Now().Before(until) {
 		footer = append(footer, m.sty(t.Dim, t.Bg).Render(" -!- typing…"))
@@ -94,22 +99,30 @@ func (m *model) logLines(w, h int) []string {
 	}
 	// Scrolled up, the remembered row stays at the top and m.scroll follows from it. Without
 	// that message, or with rows to spare as in a taller window, m.scroll is kept as it is.
+	// A chat just opened starts at the "new messages" line if what follows it doesn't fit.
 	start, short, held := 0, 0, false
-	if p := m.place; m.scroll > 0 && p.id != "" {
+	row := -1 // the row to hold at the top
+	if p := m.place; m.toNew {
+		if m.toNew = false; newRow >= 0 && len(lines)-newRow > h-len(footer) {
+			row = newRow
+		}
+	} else if m.scroll > 0 && p.id != "" {
 		if m.scroll > p.scroll { // scrolled up: from what was on the screen
 			m.scroll = max(1, m.scroll-p.short)
 		} else if i := slices.IndexFunc(c.Msgs, func(o store.Msg) bool { return o.ID == p.id }); m.scroll == p.scroll && i >= 0 {
-			row := min(max(first[i]+p.off, 0), len(lines)-1)
-			room := max(0, h-len(footer)-1) // beside the row about newer lines
-			if below := len(lines) - row - room; below >= 0 {
-				// at least 1: one line above the bottom, losing the typing row mustn't start following
-				start, short, held = row, max(1, below)-below, true
-				m.scroll = max(1, below)
-				if row == 0 {
-					maxScroll = m.scroll
-				} else {
-					maxScroll = max(maxScroll, m.scroll+1)
-				}
+			row = min(max(first[i]+p.off, 0), len(lines)-1)
+		}
+	}
+	if row >= 0 {
+		room := max(0, h-len(footer)-1) // beside the row about newer lines
+		if below := len(lines) - row - room; below >= 0 {
+			// at least 1: one line above the bottom, losing the typing row mustn't start following
+			start, short, held = row, max(1, below)-below, true
+			m.scroll = max(1, below)
+			if row == 0 {
+				maxScroll = m.scroll
+			} else {
+				maxScroll = max(maxScroll, m.scroll+1)
 			}
 		}
 	}

@@ -119,6 +119,7 @@ type model struct {
 	maybeSent   map[string]bool          // chats whose unsent draft may have arrived: WhatsApp never answered
 
 	newFrom   string          // ID of the open chat's first unread message when it was opened
+	toNew     bool            // the next draw starts at the "new messages" line if what follows doesn't fit
 	cmdChats  []*store.Chat   // the chats as listed when ":" was pressed: new messages must not move them
 	cmdSel    int             // highlighted row of the command list, -1 for none
 	maxScroll int             // how far the open chat can scroll up, as last drawn
@@ -392,7 +393,9 @@ func (m *model) openChat(jid string) tea.Cmd {
 	if jid == m.newJID {
 		m.newJID = ""
 	}
+	unread := c.Unread > 0
 	cmds := []tea.Cmd{m.readOpen()}
+	m.toNew = unread && m.newFrom != "" // only opening asks for this: readOpen is called at other times too
 	if c.Group && c.Members == nil {
 		cmds = append(cmds, m.wa.Members(jid))
 	}
@@ -422,7 +425,7 @@ func (m *model) readOpen() tea.Cmd {
 // as read.
 func (m *model) closeChat() {
 	m.switchDraft("")
-	m.openJID, m.newFrom, m.scroll = "", "", 0
+	m.openJID, m.newFrom, m.toNew, m.scroll = "", "", false, 0
 	m.status = "the chat you had open is gone"
 	if m.mode == "INSERT" {
 		m.mode = "NORMAL"
