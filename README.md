@@ -247,28 +247,7 @@ Downloading or previewing media, replies/quotes, reactions, edits/deletes.
 
 ## Contributing
 
-`make check` runs what GitHub runs: formatting, `go vet` and the tests with the race detector, which needs a C compiler. `make hooks` installs git hooks that do the same before a push (they need [lefthook](https://lefthook.dev)) and check commit messages, which look like `feat(ui): add a scrollbar`: type, scope, at most 72 characters.
-
-To release, merge the pull request that [release-please](https://github.com/googleapis/release-please) keeps open. It has the next version and the list of changes, from the commit messages since the last release: a `feat` or a breaking change raises the middle number, a `fix` or `perf` the last one, and other types release nothing. GitHub may ask you to approve its check first. After the merge, GitHub tags the version, runs the check again and publishes the downloads. For a release candidate, push a tag such as `v1.0.0-rc.1` yourself. `make snapshot` tries the build here, without publishing; it needs [goreleaser](https://goreleaser.com).
-
-When you report a problem, leave out phone numbers, names and message text. `make debug` writes `debug.log` to the data folder. It leaves out what is typed and received, but lists the unusual characters seen on screen, such as emoji and Chinese or Japanese text. Read any log, and look for phone numbers, before you attach it.
-
-The code:
-
-```
-cmd/vimsapp/          main: flags, wiring, start-up
-internal/whatsapp/   whatsmeow client: events, history, sending, read receipts, logging
-internal/store/      SQLite cache of messages and chats
-internal/ui/         Bubble Tea model, keys, view, emoji picker, debug log
-internal/notify/     desktop notifications
-internal/background/ notifies about new messages when there is no screen
-internal/attach/     recognises dropped files and how to send them
-internal/clipboard/  reads a copied picture or copied files from the desktop
-internal/plugin/     plugins: their processes, permissions, storage and installing
-internal/theme/      themes and the config file
-internal/text/       Clean: makes message text safe and predictable to draw
-plugins/             example plugins
-```
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to report a problem, change the code and make a release. Report security problems [privately](SECURITY.md). [ACCESSIBILITY.md](ACCESSIBILITY.md) says what is known about using vimsapp with assistive technology.
 
 ## Licence
 
