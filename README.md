@@ -32,7 +32,7 @@ Download the file for your system from the [releases](https://github.com/ls30378
 
 <!-- x-release-please-start-version -->
 ```sh
-tar xzf vimsapp_0.5.0_linux_amd64.tar.gz vimsapp
+tar xzf vimsapp_0.5.1_linux_amd64.tar.gz vimsapp
 mkdir -p ~/.local/bin && mv vimsapp ~/.local/bin/
 ~/.local/bin/vimsapp -version
 ```
