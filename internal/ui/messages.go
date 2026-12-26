@@ -2,6 +2,8 @@ package ui
 
 import (
 	"fmt"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -10,6 +12,15 @@ import (
 )
 
 // Drawing the messages of the open chat, as a log or as bubbles.
+
+// readingPlace is the row at the top of the messages while scrolled up. The next draw goes by
+// it, so that what arrives below doesn't move the text.
+type readingPlace struct {
+	id     string // the message the row is part of, or right above; "" if there is none
+	off    int    // rows from that message's first own row, which a sender's name is above
+	scroll int    // m.scroll as drawn: any other value means the user has scrolled since
+	short  int    // rows m.scroll counts as newer that would fit, as when the typing row went
+}
 
 func (m *model) logLines(w, h int) []string {
 	m.maxScroll = 0
@@ -27,6 +38,7 @@ func (m *model) logLines(w, h int) []string {
 		return m.welcome(hint, w, h)
 	}
 	var lines []string
+	first, end := make([]int, len(c.Msgs)), make([]int, len(c.Msgs)) // each message's rows
 	var lastDay string
 	rule := func(label, color string) {
 		label = " " + label + " "
@@ -49,10 +61,17 @@ func (m *model) logLines(w, h int) []string {
 			if !ruled {
 				lines = append(lines, "") // bubbles without a gap would look like one
 			}
-			lines = append(lines, m.bubble(msg, c.Group && !msg.FromMe && !grouped, w)...)
+			named := c.Group && !msg.FromMe && !grouped
+			first[i] = len(lines)
+			if named { // older messages can take the name away: the text is what has to stay
+				first[i]++
+			}
+			lines = append(lines, m.bubble(msg, named, w)...)
 		} else {
+			first[i] = len(lines)
 			lines = append(lines, m.logMsg(msg, grouped, w)...)
 		}
+		end[i] = len(lines)
 	}
 	// above the oldest message: how to get older ones, or that they're on the way
 	top := " -- k here loads older messages from your phone --"
@@ -62,6 +81,9 @@ func (m *model) logLines(w, h int) []string {
 		top = " -- start of the chat --"
 	}
 	lines = append([]string{m.sty(t.Dim, t.Bg).Render(top)}, lines...)
+	for i := range c.Msgs { // the line above the oldest message moved them all down
+		first[i], end[i] = first[i]+1, end[i]+1
+	}
 	var footer []string
 	if until, ok := m.typing[c.JID]; ok && time.Now().Before(until) {
 		footer = append(footer, m.sty(t.Dim, t.Bg).Render(" -!- typing…"))
@@ -69,6 +91,27 @@ func (m *model) logLines(w, h int) []string {
 	maxScroll := max(0, len(lines)-(h-len(footer)))
 	if maxScroll > 0 { // the row that says how much is newer below takes a line too
 		maxScroll = min(maxScroll+1, len(lines))
+	}
+	// Scrolled up, the remembered row stays at the top and m.scroll follows from it. Without
+	// that message, or with rows to spare as in a taller window, m.scroll is kept as it is.
+	start, short, held := 0, 0, false
+	if p := m.place; m.scroll > 0 && p.id != "" {
+		if m.scroll > p.scroll { // scrolled up: from what was on the screen
+			m.scroll = max(1, m.scroll-p.short)
+		} else if i := slices.IndexFunc(c.Msgs, func(o store.Msg) bool { return o.ID == p.id }); m.scroll == p.scroll && i >= 0 {
+			row := min(max(first[i]+p.off, 0), len(lines)-1)
+			room := max(0, h-len(footer)-1) // beside the row about newer lines
+			if below := len(lines) - row - room; below >= 0 {
+				// at least 1: one line above the bottom, losing the typing row mustn't start following
+				start, short, held = row, max(1, below)-below, true
+				m.scroll = max(1, below)
+				if row == 0 {
+					maxScroll = m.scroll
+				} else {
+					maxScroll = max(maxScroll, m.scroll+1)
+				}
+			}
+		}
 	}
 	if m.scroll > maxScroll {
 		m.scroll = maxScroll
@@ -81,12 +124,18 @@ func (m *model) logLines(w, h int) []string {
 		footer = footer[:h]
 	}
 	room := h - len(footer)
-	end := len(lines) - m.scroll
-	start := max(0, end-room)
-	shown := lines[start:end]
-	pad := room - len(shown)
-	copy(out[pad:], shown)
+	last := len(lines) - m.scroll
+	pad := 0
+	if !held { // the newest rows sit at the bottom; a held row stays at the top
+		start = max(0, last-room)
+		pad = room - (last - start)
+	}
+	copy(out[pad:], lines[start:last])
 	copy(out[room:], footer)
+	m.place = readingPlace{}
+	if i := sort.SearchInts(end, start+1); m.scroll > 0 && i < len(c.Msgs) {
+		m.place = readingPlace{id: c.Msgs[i].ID, off: start - first[i], scroll: m.scroll, short: short}
+	}
 	return out
 }
 

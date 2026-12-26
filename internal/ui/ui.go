@@ -90,7 +90,8 @@ type model struct {
 	draft   []rune
 	cmd     []rune
 	filter  string
-	scroll  int
+	scroll  int          // lines of the open chat below the screen
+	place   readingPlace // what stays put while scrolled up
 	help    bool
 	status  string
 	leader  bool
@@ -330,6 +331,18 @@ func (m *model) applyHistory(reply whatsapp.HistoryMsg) tea.Cmd {
 	return nil
 }
 
+// keepLoaded widens a chat's window by what a reload brought, so that the oldest messages, which
+// may be the ones being read, don't drop out of it.
+func (m *model) keepLoaded(old, reloaded *store.Chat) {
+	if len(old.Msgs) == 0 {
+		return
+	}
+	last := old.Msgs[len(old.Msgs)-1].ID
+	if i := slices.IndexFunc(reloaded.Msgs, func(o store.Msg) bool { return o.ID == last }); i >= 0 {
+		m.limits[old.JID] = max(m.limits[old.JID], len(old.Msgs)+len(reloaded.Msgs)-1-i)
+	}
+}
+
 // joinDrafts merges two pieces of unsent text so neither is lost.
 func joinDrafts(a, b string) string {
 	switch {
@@ -458,6 +471,9 @@ func (m *model) toggleList() {
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	covered := m.covered()
 	_, cmd := m.update(msg)
+	if m.scroll == 0 { // at the bottom, as after G, sending or opening a chat: follow what comes
+		m.place = readingPlace{}
+	}
 	if covered && !m.quitting && m.chatShown() { // what came in behind the other page is on screen now
 		cmd = tea.Batch(cmd, m.readOpen())
 	}
@@ -517,6 +533,9 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		for _, c := range chats { // keep members we already fetched
 			if old := m.chat(c.JID); old != nil {
 				c.Members = old.Members
+				if c.JID == m.openJID && m.scroll > 0 {
+					m.keepLoaded(old, c)
+				}
 			}
 		}
 		m.chats = chats
