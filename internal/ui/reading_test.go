@@ -334,3 +334,171 @@ func TestScrollKeysMoveAsBefore(t *testing.T) {
 		}
 	})
 }
+
+// unreadModel has the chat list in front at 100x24, and unread new messages in Ana's chat after
+// old read ones. Nothing is open yet.
+func unreadModel(t *testing.T, bubbles bool, old, unread int) *model {
+	t.Helper()
+	m := testModel(t)
+	m.cfg.Bubbles = bubbles
+	c := m.chat(ana)
+	c.Msgs, c.Unread = nil, unread
+	for i := range old + unread {
+		c.Msgs = append(c.Msgs, shortMsg(i))
+	}
+	m.openJID, m.selJID, m.focusOn = "", ana, "list"
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
+	m.View()
+	return m
+}
+
+// shortMsg fits a row of the log at 100 wide, beside both side columns.
+func shortMsg(i int) store.Msg {
+	msg := readingMsg(i)
+	msg.Text = fmt.Sprintf("m%d.", i)
+	return msg
+}
+
+// area draws the screen, as the program does after every update, and returns the rows of the
+// message area.
+func area(m *model) []string {
+	rows := strings.Split(m.View(), "\n")[1 : 1+m.logHeight()]
+	left := listW + 1
+	for i, row := range rows { // between the chat list's edge and the messages' own
+		rows[i] = strings.TrimRight(ansi.Strip(ansi.Cut(row, left, m.w-infoW-1)), " ")
+	}
+	return rows
+}
+
+// open presses the keys and draws what they lead to.
+func open(m *model, keys ...string) {
+	press(m, keys...)
+	m.View()
+}
+
+// wantAtLine fails unless the "new messages" line is at the top, then the message with text.
+func wantAtLine(t *testing.T, m *model, text string) {
+	t.Helper()
+	rows := area(m)
+	under := strings.Join(rows[1:min(4, len(rows))], "\n") // a bubble in a group has a name first
+	if !strings.Contains(rows[0], "new messages") || !strings.Contains(under, text) {
+		t.Fatalf("want the line and %q at the top:\n%s", text, strings.Join(rows, "\n"))
+	}
+	if want := fmt.Sprintf("%d lines newer below", m.scroll); m.scroll == 0 || !strings.Contains(rows[len(rows)-1], want) {
+		t.Fatalf("scroll %d, bottom row %q", m.scroll, rows[len(rows)-1])
+	}
+}
+
+// wantAtBottom fails unless the view follows and shows text.
+func wantAtBottom(t *testing.T, m *model, text string) {
+	t.Helper()
+	if s := strings.Join(area(m), "\n"); m.scroll != 0 || !strings.Contains(s, text) {
+		t.Fatalf("scroll %d, want %q at the bottom:\n%s", m.scroll, text, s)
+	}
+}
+
+func TestAChatOpensAtTheFirstUnreadMessage(t *testing.T) {
+	bothLooks(t, func(t *testing.T, bubbles bool) {
+		for _, way := range []struct {
+			name string
+			open func(m *model)
+		}{
+			{"l", func(m *model) { open(m, "l") }},
+			{"enter", func(m *model) { open(m, "enter") }},
+			{"J", func(m *model) { open(m, "J") }},
+			{"K", func(m *model) { m.openJID = "fam@g.us"; open(m, "K") }},
+			{":3", func(m *model) { open(m, ":", fmt.Sprint(m.indexOf(ana)+1), "enter") }},
+			{":b", func(m *model) { open(m, ":", "b", " ", "A", "n", "a", "enter") }},
+		} {
+			t.Run(way.name, func(t *testing.T) {
+				m, r := unreadModel(t, bubbles, 20, 40), &receipts{}
+				m.wa = r
+				way.open(m)
+				wantAtLine(t, m, "m20.")
+				if len(r.ids) != 40 || m.chat(ana).Unread != 0 {
+					t.Fatalf("read %d, unread %d", len(r.ids), m.chat(ana).Unread)
+				}
+				before := area(m)
+				m.Update(whatsapp.NewMsg{M: shortMsg(60)})
+				wantTop(t, "new message", before, area(m), len(before)-1)
+				press(m, "G")
+				wantAtBottom(t, m, "m60.")
+				m.Update(whatsapp.NewMsg{M: shortMsg(61)})
+				wantAtBottom(t, m, "m61.")
+			})
+		}
+	})
+}
+
+func TestUnreadMessagesThatFitLeaveTheChatAtTheBottom(t *testing.T) {
+	bothLooks(t, func(t *testing.T, bubbles bool) {
+		for _, unread := range []int{0, 1, 3} {
+			m := unreadModel(t, bubbles, 40, unread)
+			open(m, "l")
+			wantAtBottom(t, m, fmt.Sprintf("m%d.", 39+unread))
+		}
+		// the edge: it starts at the line as soon as the line and what is below don't fit
+		moved := false
+		for unread := 1; unread <= 30; unread++ {
+			m := unreadModel(t, bubbles, 40, unread)
+			open(m, "l")
+			rows := area(m)
+			if m.scroll == 0 {
+				if moved || !strings.Contains(strings.Join(rows, "\n"), "new messages") {
+					t.Fatalf("%d unread:\n%s", unread, strings.Join(rows, "\n"))
+				}
+				continue
+			}
+			moved = true
+			wantAtLine(t, m, "m40.")
+		}
+		if !moved {
+			t.Fatal("30 messages can't fit")
+		}
+	})
+}
+
+func TestATallUnreadMessageShowsFromItsBeginning(t *testing.T) {
+	bothLooks(t, func(t *testing.T, bubbles bool) {
+		m := unreadModel(t, bubbles, 10, 1)
+		m.chat(ana).Msgs[10].Text = "beginning" + strings.Repeat("\nmore", 40)
+		open(m, "l")
+		wantAtLine(t, m, "beginning")
+	})
+}
+
+func TestAMessageInTheOpenChatDoesNotMoveToTheLine(t *testing.T) {
+	bothLooks(t, func(t *testing.T, bubbles bool) {
+		m := unreadModel(t, bubbles, 40, 1)
+		open(m, "l")
+		long := readingMsg(41)
+		long.Text = strings.Repeat("long\n", 40) + "end1"
+		m.Update(whatsapp.NewMsg{M: long})
+		wantAtBottom(t, m, "end1")
+		// read once the help is closed, which isn't opening the chat
+		press(m, "?")
+		long.ID, long.Text = "later", long.Text+"\nend2"
+		m.Update(whatsapp.NewMsg{M: long})
+		press(m, "?")
+		if m.chat(ana).Unread != 0 || m.newFrom != "later" {
+			t.Fatalf("unread %d, new from %q", m.chat(ana).Unread, m.newFrom)
+		}
+		wantAtBottom(t, m, "end2")
+		// nor does opening it again with nothing new
+		open(m, "h", "l")
+		wantAtBottom(t, m, "end2")
+	})
+}
+
+func TestOpeningTheOpenChatAgainStartsAtTheNewLine(t *testing.T) {
+	bothLooks(t, func(t *testing.T, bubbles bool) {
+		m := unreadModel(t, bubbles, 40, 0)
+		open(m, "l")
+		open(m, "h") // the chat stays open, but what arrives now isn't read
+		for i := range 30 {
+			m.Update(whatsapp.NewMsg{M: shortMsg(40 + i)})
+		}
+		open(m, "l")
+		wantAtLine(t, m, "m40.")
+	})
+}
