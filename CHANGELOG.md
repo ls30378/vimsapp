@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.1](https://github.com/ls30378/vimsapp/compare/v0.5.0...v0.5.1) (2026-12-26)
+
+
+### Fixed
+
+* **ui:** keep the text in place while scrolled up ([a47e694](https://github.com/ls30378/vimsapp/commit/a47e69458dddfa1a8c2320bfcf2b3d9eab3ea1d2))
+* **ui:** keep the text in place while scrolled up ([d8fa886](https://github.com/ls30378/vimsapp/commit/d8fa88633a9551de86b314de325fc3830780e689))
+
 ## [0.5.0](https://github.com/ls30378/vimsapp/compare/v0.4.0...v0.5.0) (2026-12-24)
 
 
