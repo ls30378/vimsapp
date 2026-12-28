@@ -22,7 +22,7 @@ A WhatsApp client for the terminal, with vim keys. It signs in as a **linked dev
 *The same chat without them: the compact log you start with.*
 
 > [!WARNING]
-> **vimsapp is unofficial.** It is not made, approved or supported by WhatsApp or Meta. WhatsApp says that using unofficial apps breaks its terms of service, and that it [can restrict or ban accounts](https://faq.whatsapp.com/1217634902127718) for it, temporarily or permanently. Use it at your own risk, ideally with a number you can afford to lose.
+> **vimsapp is unofficial.** It is not made, approved or supported by WhatsApp or Meta. WhatsApp says that using unofficial apps breaks its terms of service, and that it [can restrict or ban accounts](https://faq.whatsapp.com/1217634902127718) for it, temporarily or permanently. The risk for normal personal use is unknown, so use it at your own risk, and avoid bulk or automated messaging.
 
 ## Install
 
