@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.0](https://github.com/ls30378/vimsapp/compare/v0.5.0...v0.6.0) (2026-12-28)
+
+
+### New
+
+* **ui:** open a chat at its first unread message ([55ecb32](https://github.com/ls30378/vimsapp/commit/55ecb329571d9bea90d8ddcb874b90d7cffe15aa))
+* **ui:** open a chat at its first unread message ([21ec4b9](https://github.com/ls30378/vimsapp/commit/21ec4b9755cbc73a77819c068d244167b3bd0149))
+
+
+### Fixed
+
+* **ui:** keep the text in place while scrolled up ([a47e694](https://github.com/ls30378/vimsapp/commit/a47e69458dddfa1a8c2320bfcf2b3d9eab3ea1d2))
+* **ui:** keep the text in place while scrolled up ([d8fa886](https://github.com/ls30378/vimsapp/commit/d8fa88633a9551de86b314de325fc3830780e689))
+
 ## [0.5.0](https://github.com/ls30378/vimsapp/compare/v0.4.0...v0.5.0) (2026-12-24)
 
 
